@@ -144,6 +144,33 @@ async function callGeminiWithRetry<T>(fn: () => Promise<T>, maxRetries = 2): Pro
   throw lastError;
 }
 
+async function verifyFirebaseUser(idToken: string): Promise<{ uid: string; email: string } | null> {
+  const firebaseApiKey = process.env.FIREBASE_API_KEY;
+  if (!firebaseApiKey) {
+    throw new Error('FIREBASE_API_KEY is not configured on the server.');
+  }
+
+  const response = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+      signal: AbortSignal.timeout(8000),
+    }
+  );
+
+  if (!response.ok) return null;
+  const payload = (await response.json()) as {
+    users?: Array<{ localId?: string; email?: string; emailVerified?: boolean; disabled?: boolean }>;
+  };
+  const user = payload.users?.[0];
+  if (!user?.localId || !user.email || user.emailVerified !== true || user.disabled === true) {
+    return null;
+  }
+  return { uid: user.localId, email: user.email };
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
@@ -157,14 +184,14 @@ async function startServer() {
     'http://localhost:5173',
   ]);
   if (configuredOrigin) {
-    allowedOrigins.add(configuredOrigin);
+    for (const origin of configuredOrigin.split(',').map((value) => value.trim()).filter(Boolean)) {
+      allowedOrigins.add(origin.replace(/\/+$/, ''));
+    }
   }
 
   app.use((req: Request, res: Response, next) => {
     const origin = (req.headers.origin || '').trim();
-    const isAllowedCloudRunPreview =
-      /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin);
-    if (origin && (allowedOrigins.has(origin) || isAllowedCloudRunPreview)) {
+    if (origin && allowedOrigins.has(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader(
@@ -184,7 +211,40 @@ async function startServer() {
     res.json({ ok: true, service: 'glacetor-bms-backend' });
   });
 
+  const aiRequestCounts = new Map<string, { count: number; resetAt: number }>();
+
   app.post('/api/inventory/reorder-suggestions', async (req: Request, res: Response) => {
+    const authorization = req.header('authorization') || '';
+    const tokenMatch = authorization.match(/^Bearer\\s+(.+)$/i);
+    if (!tokenMatch) {
+      res.status(401).json({ error: 'A valid Firebase sign-in token is required.' });
+      return;
+    }
+
+    let authenticatedUser: { uid: string; email: string } | null;
+    try {
+      authenticatedUser = await verifyFirebaseUser(tokenMatch[1]);
+    } catch (error: any) {
+      res.status(503).json({ error: error?.message || 'Authentication service is not configured.' });
+      return;
+    }
+    if (!authenticatedUser) {
+      res.status(401).json({ error: 'Your session is invalid or your email is not verified. Please sign in again.' });
+      return;
+    }
+
+    const now = Date.now();
+    const rate = aiRequestCounts.get(authenticatedUser.uid);
+    if (rate && rate.resetAt > now && rate.count >= 5) {
+      res.status(429).json({ error: 'AI analysis limit reached. Please try again in one minute.' });
+      return;
+    }
+    if (!rate || rate.resetAt <= now) {
+      aiRequestCounts.set(authenticatedUser.uid, { count: 1, resetAt: now + 60_000 });
+    } else {
+      rate.count += 1;
+    }
+
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
       res.status(503).json({
@@ -196,10 +256,29 @@ async function startServer() {
 
     const body = (req.body || {}) as ReorderRequestBody;
     const products = Array.isArray(body.products) ? body.products : [];
-    if (products.length === 0) {
+    if (products.length === 0 || products.length > 60) {
       res.status(400).json({
-        error: 'Provide at least one product in the inventory dataset to analyze.',
+        error: 'Provide between 1 and 60 products in the inventory dataset to analyze.',
       });
+      return;
+    }
+    const validProducts = products.every((product) =>
+      product &&
+      typeof product.productId === 'string' && product.productId.length <= 128 &&
+      typeof product.name === 'string' && product.name.length <= 160 &&
+      typeof product.sku === 'string' && product.sku.length <= 80 &&
+      typeof product.category === 'string' && product.category.length <= 100 &&
+      typeof product.unit === 'string' && product.unit.length <= 40 &&
+      ['availableStock', 'minStockLevel', 'damagedStock', 'purchasePrice', 'sellingPrice',
+        'unitsSoldTotal', 'unitsSoldLast30Days', 'orderCountTotal', 'orderCountLast30Days',
+        'salesRevenueTotal', 'stockInQty', 'stockOutQty', 'allocatedQty', 'returnedQty',
+        'damagedOrExpiredQty'].every((key) => Number.isFinite(Number((product as any)[key]))) &&
+      Array.isArray(product.recentMovementNotes) &&
+      product.recentMovementNotes.length <= 20 &&
+      product.recentMovementNotes.every((note) => typeof note === 'string' && note.length <= 240)
+    );
+    if (!validProducts) {
+      res.status(400).json({ error: 'One or more product records contain invalid or oversized fields.' });
       return;
     }
 

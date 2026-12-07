@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { buildApiUrl } from '../lib/apiClient';
+import { auth } from '../lib/firebase';
 import { logActivity } from '../lib/erpActions';
 import { formatTimestamp, tsToMs } from '../lib/utils';
 import {
@@ -219,7 +220,10 @@ export const InventoryReorderAdvisor: React.FC<InventoryReorderAdvisorProps> = (
     try {
       const res = await fetch(buildApiUrl('/api/inventory/reorder-suggestions'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(auth.currentUser ? { Authorization: `Bearer ${await auth.currentUser.getIdToken()}` } : {}),
+        },
         body: JSON.stringify({
           products: demandSnapshots,
           leadTimeDays: Number(leadTimeDays) || 7,

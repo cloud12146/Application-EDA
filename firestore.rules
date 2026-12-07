@@ -843,7 +843,8 @@ service cloud.firestore {
 
     // 4. Invites (Pre-assigned roles by email key, writable only by Admin)
     match /invites/{emailKey} {
-      allow get: if isValidId(emailKey) && isVerifiedUser();
+      allow get: if isValidId(emailKey) && isVerifiedUser()
+        && resource.data.email.lower() == request.auth.token.email.lower();
       allow list: if isManagerOrAdmin() || (isVerifiedUser() && resource.data.email == request.auth.token.email);
       allow create, update: if isValidId(emailKey) && isAdmin()
         && isValidInvite(incoming())
@@ -1075,7 +1076,16 @@ service cloud.firestore {
         && isValidCustomer(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (isManagerOrAdmin() || existing().assignedEmployeeUid == request.auth.uid);
+        && (
+          isManagerOrAdmin() ||
+          (
+            existing().assignedEmployeeUid == request.auth.uid
+            && incoming().assignedEmployeeUid == existing().assignedEmployeeUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'businessName', 'phone', 'address', 'city', 'category', 'lat', 'lng', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if isValidId(customerId) && isAdmin();
     }
 
@@ -1147,7 +1157,8 @@ service cloud.firestore {
         && (isManagerOrAdmin() || resource.data.recipientUid == request.auth.uid || resource.data.recipientUid == 'ALL');
       allow create: if isValidId(notificationId) && isActiveUser()
         && isValidNotification(incoming())
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (isManagerOrAdmin() || incoming().recipientUid == request.auth.uid);
       allow update: if isValidId(notificationId) && isActiveUser()
         && isValidNotification(incoming())
         && incoming().createdAt == existing().createdAt
@@ -1215,6 +1226,10 @@ service cloud.firestore {
           (
             existing().assignedEmployeeUid == request.auth.uid
             && incoming().assignedEmployeeUid == existing().assignedEmployeeUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalCalls', 'lastVisitedDate', 'lastCallOutcome', 'lastDoctorRemark',
+              'lastProductsShown', 'lastCallLat', 'lastCallLng', 'lastCallLocation', 'updatedAt'
+            ])
           )
         );
       allow delete: if isValidId(doctorId) && isAdmin();
