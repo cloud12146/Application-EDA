@@ -27,6 +27,7 @@ import {
   updateSensitiveModuleLockPreference,
   verifyDeviceBiometrics,
 } from '../lib/biometrics';
+import { getAuthApiBaseUrl, setCustomAuthApiBaseUrl } from '../lib/apiClient';
 import { clearSampleDemoData, seedSampleDemoData } from '../lib/demoSeed';
 import { getRoleDisplayLabel } from '../lib/roles';
 import { formatTimestamp } from '../lib/utils';
@@ -56,6 +57,7 @@ export const SettingsModule: React.FC<{
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [authBackendUrl, setAuthBackendUrl] = useState(() => getAuthApiBaseUrl());
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -274,6 +276,40 @@ export const SettingsModule: React.FC<{
         onEnrolledHere={onEnrolledHere}
       />
 
+      {/* Dedicated Cloud Run Auth Backend Endpoint */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3 text-xs text-slate-600">
+        <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <ShieldCheck className="w-4 h-4 text-[#0F2744]" />
+          Dedicated Cloud Run Auth Backend URL
+        </div>
+        <p>
+          Internal employee username login, atomic <code className="font-mono">GR-XX-NNN</code> ID provisioning, and password resets route to your dedicated Cloud Run service (<code className="font-mono">VITE_AUTH_API_BASE_URL</code> or browser override below).
+        </p>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="url"
+            value={authBackendUrl}
+            onChange={(e) => setAuthBackendUrl(e.target.value)}
+            placeholder="https://glacetor-auth-backend-xxxxx-as.a.run.app"
+            className="flex-1 px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setCustomAuthApiBaseUrl(authBackendUrl);
+              setMsg(
+                authBackendUrl.trim()
+                  ? `Saved Cloud Run Auth Backend URL override: ${authBackendUrl.trim()}`
+                  : 'Cleared Auth Backend URL override (using VITE_AUTH_API_BASE_URL / same-origin).'
+              );
+            }}
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#0F2744] hover:bg-[#16355C] rounded-lg shrink-0"
+          >
+            Save Endpoint URL
+          </button>
+        </div>
+      </div>
+
       {/* Firebase Hosting & Independent PWA Info */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-2 text-xs text-slate-600">
         <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
@@ -377,8 +413,12 @@ export const ProfileModule: React.FC<{
             </strong>
           </div>
           <div>
-            <span className="text-slate-500 block">Corporate Email</span>
-            <strong className="text-slate-900">{currentUser.email}</strong>
+            <span className="text-slate-500 block">
+              {currentUser.username ? 'Company Username' : 'Corporate Email'}
+            </span>
+            <strong className="text-slate-900 font-mono">
+              {currentUser.username || currentUser.email}
+            </strong>
           </div>
         </div>
 
@@ -408,14 +448,20 @@ export const ProfileModule: React.FC<{
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <button
-            type="button"
-            onClick={handlePasswordReset}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg"
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            Send Password Reset Email
-          </button>
+          {currentUser.authMethod === 'internal_username' ? (
+            <span className="text-[11px] text-slate-500">
+              Password changes and resets are managed exclusively by Super Admin.
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={handlePasswordReset}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              Send Password Reset Email
+            </button>
+          )}
 
           <button
             type="submit"

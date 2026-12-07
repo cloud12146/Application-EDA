@@ -20,6 +20,7 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
           'glacetor-emblem.png',
           'glacetor-logo-white.png',
+          'glacetor-logo-transparent.png',
         ],
         manifest: {
           id: '/',

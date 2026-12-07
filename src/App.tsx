@@ -22,6 +22,8 @@ import {
   Building2,
   CalendarCheck,
   CalendarDays,
+  ChevronDown,
+  ChevronRight,
   ClipboardList,
   CreditCard,
   Fingerprint,
@@ -31,6 +33,8 @@ import {
   MapPin,
   Menu,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Receipt,
   Settings,
   ShieldCheck,
@@ -41,6 +45,7 @@ import {
   User as UserIcon,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   auth,
@@ -86,7 +91,7 @@ import {
   verifyDeviceBiometrics,
 } from './lib/biometrics';
 import { AuthPortal } from './components/AuthPortal';
-import { BrandLoader, BrandMark } from './components/BrandMark';
+import { BrandLoader, BrandMark, BrandWordmark } from './components/BrandMark';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { QuickActionMenu } from './components/QuickActionMenu';
@@ -147,65 +152,143 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const ADMIN_NAV: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'employees', label: 'Employees', icon: Users },
-  { id: 'live-location', label: 'Live Location', icon: MapPin },
-  { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
-  { id: 'tour-plan', label: 'Tour Plan', icon: CalendarDays },
-  { id: 'tasks', label: 'Tasks', icon: ClipboardList },
-  { id: 'activity', label: 'Activity Reports', icon: Activity },
-  { id: 'products', label: 'Products', icon: Package },
-  { id: 'inventory', label: 'Inventory', icon: Boxes },
-  { id: 'stock-movements', label: 'Stock Movements', icon: ArrowLeftRight },
-  { id: 'customers', label: 'Customers', icon: Building2 },
-  { id: 'doctors', label: 'Doctors & Calls', icon: Stethoscope },
-  { id: 'sales', label: 'Sales', icon: TrendingUp },
-  { id: 'orders', label: 'Orders', icon: ShoppingCart },
-  { id: 'distributors', label: 'Distributors', icon: Truck },
-  { id: 'payments', label: 'Payments', icon: CreditCard },
-  { id: 'expenses', label: 'Expenses', icon: Receipt },
-  { id: 'reports', label: 'Reports', icon: BarChart3 },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'settings', label: 'Settings', icon: Settings },
+interface NavGroup {
+  key: string;
+  label: string;
+  items: NavItem[];
+}
+
+const ADMIN_NAV_GROUPS: NavGroup[] = [
+  {
+    key: 'executive',
+    label: 'Executive Suite',
+    items: [
+      { id: 'dashboard', label: 'Command Center', icon: LayoutDashboard },
+      { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
+    ],
+  },
+  {
+    key: 'field',
+    label: 'Workforce & Field Force',
+    items: [
+      { id: 'employees', label: 'Employees & Managers', icon: Users },
+      { id: 'live-location', label: 'Live GPS Map', icon: MapPin },
+      { id: 'attendance', label: 'Attendance & Leaves', icon: CalendarCheck },
+      { id: 'tour-plan', label: 'Tour Plans', icon: CalendarDays },
+      { id: 'tasks', label: 'Tasks', icon: ClipboardList },
+      { id: 'activity', label: 'Audit & Activity', icon: Activity },
+    ],
+  },
+  {
+    key: 'inventory',
+    label: 'Pharma Inventory',
+    items: [
+      { id: 'products', label: 'Products Catalog', icon: Package },
+      { id: 'inventory', label: 'Batches & Expiry', icon: Boxes },
+      { id: 'stock-movements', label: 'Stock Movements', icon: ArrowLeftRight },
+    ],
+  },
+  {
+    key: 'commercial',
+    label: 'Commercial & CRM',
+    items: [
+      { id: 'customers', label: 'Customers', icon: Building2 },
+      { id: 'doctors', label: 'Doctors & Calls', icon: Stethoscope },
+      { id: 'sales', label: 'Sales', icon: TrendingUp },
+      { id: 'orders', label: 'Orders', icon: ShoppingCart },
+      { id: 'distributors', label: 'Distributors', icon: Truck },
+    ],
+  },
+  {
+    key: 'governance',
+    label: 'Finance & Admin',
+    items: [
+      { id: 'payments', label: 'Payments & Ledger', icon: CreditCard },
+      { id: 'expenses', label: 'Expenses', icon: Receipt },
+      { id: 'notifications', label: 'Notifications', icon: Bell },
+      { id: 'settings', label: 'Company Settings', icon: Settings },
+    ],
+  },
 ];
 
-const STOCK_MANAGER_NAV: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'products', label: 'Products', icon: Package },
-  { id: 'inventory', label: 'Inventory', icon: Boxes },
-  { id: 'stock-movements', label: 'Stock Movements', icon: ArrowLeftRight },
-  { id: 'orders', label: 'Orders', icon: ShoppingCart },
-  { id: 'distributors', label: 'Distributors', icon: Truck },
-  { id: 'my-expenses', label: 'My Expenses', icon: Receipt },
-  { id: 'reports', label: 'Reports', icon: BarChart3 },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'my-profile', label: 'My Profile', icon: UserIcon },
+const STOCK_MANAGER_NAV_GROUPS: NavGroup[] = [
+  {
+    key: 'warehouse',
+    label: 'Warehouse & Stock',
+    items: [
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'products', label: 'Products', icon: Package },
+      { id: 'inventory', label: 'Inventory & Batches', icon: Boxes },
+      { id: 'stock-movements', label: 'Stock Movements', icon: ArrowLeftRight },
+    ],
+  },
+  {
+    key: 'dispatch',
+    label: 'Dispatch & Reports',
+    items: [
+      { id: 'orders', label: 'Orders', icon: ShoppingCart },
+      { id: 'distributors', label: 'Distributors', icon: Truck },
+      { id: 'reports', label: 'Reports', icon: BarChart3 },
+    ],
+  },
+  {
+    key: 'account',
+    label: 'Account & Alerts',
+    items: [
+      { id: 'my-expenses', label: 'My Expenses', icon: Receipt },
+      { id: 'notifications', label: 'Notifications', icon: Bell },
+      { id: 'my-profile', label: 'My Profile', icon: UserIcon },
+    ],
+  },
 ];
 
-const EMPLOYEE_NAV: NavItem[] = [
-  { id: 'my-dashboard', label: 'My Dashboard', icon: LayoutDashboard },
-  { id: 'my-attendance', label: 'My Attendance', icon: CalendarCheck },
-  { id: 'my-tour-plan', label: 'My Tour Plan', icon: CalendarDays },
-  { id: 'my-tasks', label: 'My Tasks', icon: ClipboardList },
-  { id: 'my-activity', label: 'My Activity', icon: Activity },
-  { id: 'my-customers', label: 'My Customers', icon: Building2 },
-  { id: 'my-doctors', label: 'My Doctors', icon: Stethoscope },
-  { id: 'my-visits', label: 'My Visits', icon: MapPin },
-  { id: 'my-stock', label: 'My Stock', icon: Package },
-  { id: 'my-sales', label: 'My Sales', icon: TrendingUp },
-  { id: 'my-orders', label: 'My Orders', icon: ShoppingCart },
-  { id: 'my-expenses', label: 'My Expenses', icon: Receipt },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'my-profile', label: 'My Profile', icon: UserIcon },
+const EMPLOYEE_NAV_GROUPS: NavGroup[] = [
+  {
+    key: 'desk',
+    label: 'Field Operations',
+    items: [
+      { id: 'my-dashboard', label: 'My Dashboard', icon: LayoutDashboard },
+      { id: 'my-attendance', label: 'My Attendance', icon: CalendarCheck },
+      { id: 'my-visits', label: 'My Visits & GPS', icon: MapPin },
+      { id: 'my-tour-plan', label: 'My Tour Plan', icon: CalendarDays },
+      { id: 'my-tasks', label: 'My Tasks', icon: ClipboardList },
+    ],
+  },
+  {
+    key: 'crm',
+    label: 'CRM & Sales',
+    items: [
+      { id: 'my-customers', label: 'My Customers', icon: Building2 },
+      { id: 'my-doctors', label: 'My Doctors', icon: Stethoscope },
+      { id: 'my-stock', label: 'My Stock', icon: Package },
+      { id: 'my-sales', label: 'My Sales', icon: TrendingUp },
+      { id: 'my-orders', label: 'My Orders', icon: ShoppingCart },
+    ],
+  },
+  {
+    key: 'account',
+    label: 'Claims & Profile',
+    items: [
+      { id: 'my-expenses', label: 'My Expenses', icon: Receipt },
+      { id: 'my-activity', label: 'My Activity', icon: Activity },
+      { id: 'notifications', label: 'Notifications', icon: Bell },
+      { id: 'my-profile', label: 'My Profile', icon: UserIcon },
+    ],
+  },
 ];
 
-const DISTRIBUTOR_NAV: NavItem[] = [
-  { id: 'my-dashboard', label: 'My Dashboard', icon: LayoutDashboard },
-  { id: 'my-stock', label: 'My Stock', icon: Package },
-  { id: 'my-orders', label: 'My Orders', icon: ShoppingCart },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'my-profile', label: 'My Profile', icon: UserIcon },
+const DISTRIBUTOR_NAV_GROUPS: NavGroup[] = [
+  {
+    key: 'portal',
+    label: 'Distributor Portal',
+    items: [
+      { id: 'my-dashboard', label: 'My Dashboard', icon: LayoutDashboard },
+      { id: 'my-stock', label: 'My Stock', icon: Package },
+      { id: 'my-orders', label: 'My Orders', icon: ShoppingCart },
+      { id: 'notifications', label: 'Notifications', icon: Bell },
+      { id: 'my-profile', label: 'My Profile', icon: UserIcon },
+    ],
+  },
 ];
 
 function WorkspaceApp() {
@@ -216,6 +299,24 @@ function WorkspaceApp() {
   const [settings, setSettings] = useState<CompanySettings | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    executive: true,
+    field: true,
+    inventory: true,
+    commercial: true,
+    governance: true,
+    warehouse: true,
+    dispatch: true,
+    desk: true,
+    crm: true,
+    account: true,
+    portal: true,
+  });
+  const [topQuickMenuOpen, setTopQuickMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const topQuickMenuRef = useRef<HTMLDivElement | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const [bootstrapTick, setBootstrapTick] = useState(0);
   const [biometricBindingTick, setBiometricBindingTick] = useState(0);
   const [biometricLocked, setBiometricLocked] = useState<boolean>(() =>
@@ -421,7 +522,12 @@ function WorkspaceApp() {
 
   // Scoped Real-Time Firestore Listeners + Offline Sync Metadata Tracking
   useEffect(() => {
-    if (!currentUser || !currentUser.isActive || currentUser.role === 'Pending') {
+    if (
+      !currentUser ||
+      !currentUser.isActive ||
+      currentUser.role === 'Pending' ||
+      currentUser.mustChangePassword === true
+    ) {
       setSyncMap({});
       return;
     }
@@ -719,13 +825,53 @@ function WorkspaceApp() {
     });
   }, [currentUser, syncMap.products, products]);
 
-  const navItems = useMemo(() => {
+  const navGroups = useMemo(() => {
     if (!currentUser) return [];
-    if (isManagementRole(currentUser.role)) return ADMIN_NAV;
-    if (currentUser.role === 'Stock Manager') return STOCK_MANAGER_NAV;
-    if (currentUser.role === 'Distributor') return DISTRIBUTOR_NAV;
-    return EMPLOYEE_NAV;
+    if (isManagementRole(currentUser.role)) return ADMIN_NAV_GROUPS;
+    if (currentUser.role === 'Stock Manager') return STOCK_MANAGER_NAV_GROUPS;
+    if (currentUser.role === 'Distributor') return DISTRIBUTOR_NAV_GROUPS;
+    return EMPLOYEE_NAV_GROUPS;
   }, [currentUser]);
+
+  const navItems = useMemo(
+    () => navGroups.flatMap((g) => g.items),
+    [navGroups]
+  );
+
+  // Auto-expand sidebar group containing activeTab
+  useEffect(() => {
+    const ownerGroup = navGroups.find((g) =>
+      g.items.some((item) => item.id === activeTab)
+    );
+    if (ownerGroup) {
+      setExpandedGroups((prev) =>
+        prev[ownerGroup.key] ? prev : { ...prev, [ownerGroup.key]: true }
+      );
+    }
+  }, [activeTab, navGroups]);
+
+  // Close top bar dropdown popovers on outside click
+  useEffect(() => {
+    if (!topQuickMenuOpen && !profileMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (
+        topQuickMenuOpen &&
+        topQuickMenuRef.current &&
+        !topQuickMenuRef.current.contains(e.target as Node)
+      ) {
+        setTopQuickMenuOpen(false);
+      }
+      if (
+        profileMenuOpen &&
+        profileMenuRef.current &&
+        !profileMenuRef.current.contains(e.target as Node)
+      ) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [topQuickMenuOpen, profileMenuOpen]);
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.isRead).length,
@@ -1114,6 +1260,7 @@ function WorkspaceApp() {
     !currentUser ||
     currentUser.role === 'Pending' ||
     !currentUser.isActive ||
+    currentUser.mustChangePassword === true ||
     showBiometricLockScreen
   ) {
     return (
@@ -1124,8 +1271,10 @@ function WorkspaceApp() {
           needsFirstAdminSetup={needsFirstAdminSetup}
           pendingApproval={Boolean(currentUser && currentUser.role === 'Pending')}
           accountDeactivated={Boolean(currentUser && !currentUser.isActive)}
+          forcePasswordChange={Boolean(currentUser && currentUser.mustChangePassword === true)}
           biometricLocked={showBiometricLockScreen}
           onBootstrapComplete={() => setBootstrapTick((t) => t + 1)}
+          onPasswordChangeComplete={() => setBootstrapTick((t) => t + 1)}
           onBiometricUnlock={() => {
             setSessionLockFlag(false);
             setBiometricLocked(false);
@@ -1140,8 +1289,48 @@ function WorkspaceApp() {
   const isAdminPanel = isManagementRole(currentUser.role);
   const isStockManager = currentUser.role === 'Stock Manager';
   const isDistributor = currentUser.role === 'Distributor';
+  const activeNavGroup = navGroups.find((g) =>
+    g.items.some((i) => i.id === activeTab)
+  );
   const activeNavLabel =
     navItems.find((i) => i.id === activeTab)?.label || 'Workspace';
+
+  const quickHeaderActions: NavItem[] = isAdminPanel
+    ? [
+        { id: 'employees', label: 'Manage Employees', icon: Users },
+        { id: 'tasks', label: 'Assign Field Task', icon: ClipboardList },
+        { id: 'live-location', label: 'Live Field GPS Map', icon: MapPin },
+        { id: 'expenses', label: 'Approve Expenses', icon: Receipt },
+        { id: 'inventory', label: 'Batches & Expiry', icon: Boxes },
+        { id: 'reports', label: 'Financial Reports', icon: BarChart3 },
+        { id: 'settings', label: 'Company Settings', icon: Settings },
+      ]
+    : isStockManager
+    ? [
+        { id: 'inventory', label: 'Batches & Expiry', icon: Boxes },
+        { id: 'stock-movements', label: 'Stock Movements', icon: ArrowLeftRight },
+        { id: 'orders', label: 'Dispatch Orders', icon: ShoppingCart },
+        { id: 'reports', label: 'Inventory Reports', icon: BarChart3 },
+      ]
+    : isDistributor
+    ? [
+        { id: 'my-stock', label: 'My Stock', icon: Package },
+        { id: 'my-orders', label: 'My Orders', icon: ShoppingCart },
+      ]
+    : [
+        { id: 'my-attendance', label: 'Shift Check-In / Out', icon: CalendarCheck },
+        { id: 'my-visits', label: 'Log Field Visit', icon: MapPin },
+        { id: 'my-doctors', label: 'Record Doctor Call', icon: Stethoscope },
+        { id: 'my-sales', label: 'Create Sales Order', icon: ShoppingCart },
+        { id: 'my-expenses', label: 'Submit Expense', icon: Receipt },
+      ];
+
+  const userInitials = (currentUser.displayName || 'GR')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('');
 
   const mobileQuickTabs = navItems.slice(0, 4);
 
@@ -1159,15 +1348,23 @@ function WorkspaceApp() {
         }
         return (
           <AdminDashboard
+            currentUser={currentUser}
             employees={employees}
+            users={users}
             attendance={attendance}
             locations={locations}
             doctorCalls={doctorCalls}
             tasks={tasks}
             products={products}
             salesOrders={salesOrders}
+            payments={payments}
+            distributors={distributors}
+            customers={customers}
             leaveRequests={leaveRequests}
+            expenses={expenses}
+            tourPlans={tourPlans}
             stockMovements={stockMovements}
+            activities={activities}
             settings={settings}
             onNavigate={(tab: AdminTab) => setActiveTab(tab)}
             onCheckLiveLocation={handleCheckEmployeeLiveLocation}
@@ -1391,94 +1588,226 @@ function WorkspaceApp() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F6F9] flex flex-col md:flex-row">
-      {/* Desktop Fixed Sidebar (256px) */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#0F2744] text-white z-30 no-print">
-        <div className="px-5 py-4 border-b border-white/10 flex items-center gap-3">
-          <BrandMark size={34} />
-          <div className="min-w-0">
-            <div className="text-sm font-bold tracking-tight truncate">
-              Glacetor Remedies
-            </div>
-            <div className="text-[11px] text-slate-300 truncate">
-              {currentUser.designation &&
-              currentUser.designation !== getRoleDisplayLabel(currentUser.role)
-                ? `${currentUser.designation} · ${getRoleDisplayLabel(currentUser.role)}`
-                : getRoleDisplayLabel(currentUser.role)}
-            </div>
-          </div>
+    <div className="min-h-screen bg-[#F4F7FA] flex flex-col md:flex-row">
+      {/* Desktop Fixed Sidebar (264px expanded / 72px compact rail) */}
+      <aside
+        className={`hidden md:flex md:flex-col md:fixed md:inset-y-0 bg-gradient-to-b from-[#0F2744] via-[#122949] to-[#162C50] text-white z-30 no-print border-r border-slate-800/40 transition-all duration-200 ${
+          sidebarCollapsed ? 'md:w-[72px]' : 'md:w-64'
+        }`}
+      >
+        <div
+          className={`px-3.5 py-3.5 border-b border-white/10 flex items-center ${
+            sidebarCollapsed ? 'justify-center' : 'justify-between gap-2'
+          }`}
+        >
+          {sidebarCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab(isAdminPanel || isStockManager ? 'dashboard' : 'my-dashboard')}
+              title="Glacetor Remedies Pvt. Ltd."
+              className="focus:outline-none"
+            >
+              <BrandMark size={36} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setActiveTab(isAdminPanel || isStockManager ? 'dashboard' : 'my-dashboard')}
+              className="flex items-center gap-2.5 min-w-0 text-left group"
+            >
+              <BrandMark size={36} />
+              <div className="min-w-0">
+                <div className="text-[13px] font-bold tracking-tight truncate text-white group-hover:text-[#35B5C7] transition-colors">
+                  Glacetor Remedies
+                </div>
+                <div className="text-[11px] text-slate-300/90 truncate">
+                  {getRoleDisplayLabel(currentUser.role)}
+                </div>
+              </div>
+            </button>
+          )}
+          {!sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(true)}
+              title="Collapse Sidebar"
+              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+              aria-label="Collapse navigation sidebar"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
+        {sidebarCollapsed && (
+          <div className="px-2 pt-2.5 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Expand Sidebar"
+              className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+              aria-label="Expand navigation sidebar"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        <nav className="flex-1 overflow-y-auto sidebar-scroll px-2.5 py-3 space-y-3">
+          {navGroups.map((group) => {
+            const isExpanded = expandedGroups[group.key] !== false;
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors ${
-                  active
-                    ? 'bg-[#16A34A] text-white'
-                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 truncate">
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {item.id === 'notifications' && unreadCount > 0 && (
-                  <span className="font-mono text-[11px] font-bold bg-white text-[#0F2744] px-1.5 py-0.5 rounded">
-                    {unreadCount}
-                  </span>
+              <div key={group.key} className="space-y-0.5">
+                {!sidebarCollapsed && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedGroups((prev) => ({
+                        ...prev,
+                        [group.key]: !isExpanded,
+                      }))
+                    }
+                    className="w-full flex items-center justify-between px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 hover:text-slate-200 transition-colors"
+                  >
+                    <span className="truncate">{group.label}</span>
+                    {isExpanded ? (
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                  </button>
                 )}
-              </button>
+
+                {(sidebarCollapsed || isExpanded) && (
+                  <div className="space-y-0.5">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          title={sidebarCollapsed ? item.label : undefined}
+                          onClick={() => setActiveTab(item.id)}
+                          className={`w-full flex items-center ${
+                            sidebarCollapsed
+                              ? 'justify-center px-2 py-2.5'
+                              : 'justify-between px-3 py-2'
+                          } rounded-lg text-xs font-medium transition-colors ${
+                            active
+                              ? 'bg-[#0EA5B7] text-white shadow-xs'
+                              : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                          }`}
+                        >
+                          <span
+                            className={`flex items-center ${
+                              sidebarCollapsed ? 'justify-center' : 'gap-2.5 truncate'
+                            }`}
+                          >
+                            <Icon className="w-4 h-4 shrink-0" />
+                            {!sidebarCollapsed && (
+                              <span className="truncate">{item.label}</span>
+                            )}
+                          </span>
+                          {!sidebarCollapsed &&
+                            item.id === 'notifications' &&
+                            unreadCount > 0 && (
+                              <span className="font-mono text-[10px] font-bold bg-white text-[#0F2744] px-1.5 py-0.5 rounded">
+                                {unreadCount}
+                              </span>
+                            )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             );
           })}
         </nav>
 
-        <div className="p-3 border-t border-white/10">
-          <div className="px-2 py-2 text-xs">
-            <div className="font-semibold text-white truncate">
-              {currentUser.displayName}
-            </div>
-            <div className="text-[11px] text-slate-400 truncate">
-              {currentUser.email}
-            </div>
-          </div>
+        <div className="p-2.5 border-t border-white/10 space-y-1">
+          {!sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() =>
+                setActiveTab(isAdminPanel ? 'settings' : 'my-profile')
+              }
+              className="w-full px-2.5 py-2 rounded-lg hover:bg-white/10 transition-colors text-left"
+            >
+              <div className="text-xs font-semibold text-white truncate">
+                {currentUser.displayName}
+              </div>
+              <div className="text-[11px] text-slate-400 truncate">
+                {currentUser.email}
+              </div>
+            </button>
+          )}
           {hasDeviceBiometric && (
             <button
               type="button"
               onClick={handleLockWithBiometrics}
-              className="mt-1 w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-white/10 hover:text-emerald-200 rounded-lg transition-colors"
+              title="Lock App"
+              className={`w-full flex items-center ${
+                sidebarCollapsed ? 'justify-center px-2' : 'gap-2 px-3'
+              } py-2 text-xs font-medium text-emerald-300 hover:bg-white/10 hover:text-emerald-200 rounded-lg transition-colors`}
             >
-              <Lock className="w-4 h-4" />
-              Lock App
+              <Lock className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span>Lock App</span>}
             </button>
           )}
           <button
             type="button"
             onClick={handleLogout}
-            className="mt-1 w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-white/10 hover:text-white rounded-lg transition-colors"
+            title="Sign Out"
+            className={`w-full flex items-center ${
+              sidebarCollapsed ? 'justify-center px-2' : 'gap-2 px-3'
+            } py-2 text-xs font-medium text-slate-300 hover:bg-white/10 hover:text-white rounded-lg transition-colors`}
           >
-            <LogOut className="w-4 h-4" />
-            Sign Out
+            <LogOut className="w-4 h-4 shrink-0" />
+            {!sidebarCollapsed && <span>Sign Out</span>}
           </button>
         </div>
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 md:pl-64 flex flex-col min-h-screen">
-        {/* Top Bar (Desktop & Mobile compact <=52px) */}
-        <header className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 md:px-6 h-13 flex items-center justify-between gap-4 no-print">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="md:hidden">
-              <BrandMark size={28} />
+      <div
+        className={`flex-1 flex flex-col min-h-screen transition-all duration-200 ${
+          sidebarCollapsed ? 'md:pl-[72px]' : 'md:pl-64'
+        }`}
+      >
+        {/* Enterprise Top Navigation Bar */}
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-3 sm:px-5 h-14 flex items-center justify-between gap-3 no-print">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="md:hidden p-2 -ml-1 text-slate-600 hover:text-[#0F2744] hover:bg-slate-100 rounded-lg"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="md:hidden shrink-0">
+              <BrandMark size={30} surface="transparent" />
+            </div>
+            <div className="hidden lg:flex items-center pr-3 border-r border-slate-200 shrink-0">
+              <BrandWordmark heightClass="h-7" />
             </div>
             <div className="min-w-0">
-              <div className="text-xs text-slate-400 hidden sm:block truncate">
-                Glacetor Remedies Pvt. Ltd. / {activeNavLabel}
+              <div className="text-xs text-slate-400 hidden sm:flex items-center gap-1.5 truncate">
+                <span className="lg:hidden font-medium text-slate-600">
+                  Glacetor Remedies
+                </span>
+                <span className="lg:hidden">/</span>
+                {activeNavGroup && (
+                  <>
+                    <span>{activeNavGroup.label}</span>
+                    <span>/</span>
+                  </>
+                )}
+                <span className="font-semibold text-[#0F2744] truncate">
+                  {activeNavLabel}
+                </span>
               </div>
               <h1 className="text-sm font-bold text-slate-900 sm:hidden truncate">
                 {activeNavLabel}
@@ -1486,11 +1815,13 @@ function WorkspaceApp() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {isLiveTracking && (
               <button
                 type="button"
-                onClick={() => setActiveTab(isAdminPanel ? 'live-location' : 'my-visits')}
+                onClick={() =>
+                  setActiveTab(isAdminPanel ? 'live-location' : 'my-visits')
+                }
                 title="Live GPS tracking is active across all tabs"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-bold text-[#15803D] bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg whitespace-nowrap"
               >
@@ -1498,6 +1829,49 @@ function WorkspaceApp() {
                 <span>GPS Live</span>
               </button>
             )}
+
+            {/* Quick Actions Dropdown */}
+            <div ref={topQuickMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  setTopQuickMenuOpen((v) => !v);
+                }}
+                aria-expanded={topQuickMenuOpen}
+                title="Quick Actions"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#0F2744] bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-lg whitespace-nowrap min-h-[36px] transition-colors"
+              >
+                <Zap className="w-3.5 h-3.5 text-[#0EA5B7]" />
+                <span className="hidden md:inline">Quick Actions</span>
+              </button>
+
+              {topQuickMenuOpen && (
+                <div className="absolute right-0 mt-2 w-60 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-50">
+                  <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100">
+                    Quick Navigation
+                  </div>
+                  {quickHeaderActions.map((qa) => {
+                    const QIcon = qa.icon;
+                    return (
+                      <button
+                        key={qa.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(qa.id);
+                          setTopQuickMenuOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-[#0F2744] transition-colors text-left"
+                      >
+                        <QIcon className="w-4 h-4 text-[#0EA5B7] shrink-0" />
+                        <span className="truncate">{qa.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             <SyncStatusIndicator
               syncMap={syncMap}
               snapshotsInSyncTick={snapshotsInSyncTick}
@@ -1508,33 +1882,115 @@ function WorkspaceApp() {
                 type="button"
                 onClick={handleLockWithBiometrics}
                 title="Lock with Fingerprint / Face ID"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#15803D] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg whitespace-nowrap min-h-[36px]"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#15803D] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg whitespace-nowrap min-h-[36px]"
               >
                 <Lock className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Lock</span>
+                <span className="hidden lg:inline">Lock</span>
               </button>
             )}
+
             <button
               type="button"
               onClick={() => setActiveTab('notifications')}
-              className="relative p-2 text-slate-600 hover:text-[#0F2744] hover:bg-slate-100 rounded-lg min-h-[40px] min-w-[40px] flex items-center justify-center"
+              className="relative p-2 text-slate-600 hover:text-[#0F2744] hover:bg-slate-100 rounded-lg min-h-[38px] min-w-[38px] flex items-center justify-center"
               aria-label="Notifications"
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 text-[10px] font-mono font-bold text-white bg-[#15803D] rounded px-1 leading-tight">
+                <span className="absolute top-1 right-1 text-[10px] font-mono font-bold text-white bg-[#0EA5B7] rounded px-1 leading-tight">
                   {unreadCount}
                 </span>
               )}
             </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg whitespace-nowrap"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign Out
-            </button>
+
+            {/* Interactive User Profile Chip & Menu */}
+            <div ref={profileMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setTopQuickMenuOpen(false);
+                  setProfileMenuOpen((v) => !v);
+                }}
+                aria-expanded={profileMenuOpen}
+                className="inline-flex items-center gap-2 pl-1.5 pr-2 py-1 rounded-lg border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition-colors min-h-[36px]"
+              >
+                <span className="w-7 h-7 rounded-lg bg-[#0F2744] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                  {userInitials}
+                </span>
+                <span className="hidden xl:block text-left max-w-[130px]">
+                  <span className="block text-xs font-semibold text-slate-900 truncate leading-tight">
+                    {currentUser.displayName}
+                  </span>
+                  <span className="block text-[10px] text-slate-500 truncate leading-tight">
+                    {getRoleDisplayLabel(currentUser.role)}
+                  </span>
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
+              </button>
+
+              {profileMenuOpen && (
+                <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg p-3 z-50 space-y-2">
+                  <div className="pb-2 border-b border-slate-100">
+                    <div className="text-xs font-bold text-[#0F2744] truncate">
+                      {currentUser.displayName}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {currentUser.email}
+                    </div>
+                    <div className="text-[11px] font-medium text-[#0E94B4] mt-0.5">
+                      {currentUser.designation &&
+                      currentUser.designation !== getRoleDisplayLabel(currentUser.role)
+                        ? `${currentUser.designation} · ${getRoleDisplayLabel(currentUser.role)}`
+                        : getRoleDisplayLabel(currentUser.role)}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(isAdminPanel ? 'settings' : 'my-profile');
+                      setProfileMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-[#0F2744] rounded-lg transition-colors text-left"
+                  >
+                    {isAdminPanel ? (
+                      <Settings className="w-4 h-4 text-slate-500" />
+                    ) : (
+                      <UserIcon className="w-4 h-4 text-slate-500" />
+                    )}
+                    <span>
+                      {isAdminPanel ? 'Company Profile & Settings' : 'My Profile & Biometrics'}
+                    </span>
+                  </button>
+
+                  {hasDeviceBiometric && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        handleLockWithBiometrics();
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-[#15803D] hover:bg-emerald-50 rounded-lg transition-colors text-left"
+                    >
+                      <Lock className="w-4 h-4" />
+                      <span>Lock Workspace Session</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      handleLogout();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-red-700 hover:bg-red-50 rounded-lg transition-colors text-left"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -1603,7 +2059,7 @@ function WorkspaceApp() {
                 setMobileMenuOpen(false);
               }}
               className={`flex flex-col items-center justify-center min-h-[44px] ${
-                active ? 'text-[#0F2744] font-semibold' : 'text-slate-500'
+                active ? 'text-[#0EA5B7] font-semibold' : 'text-slate-500'
               }`}
             >
               <Icon className="w-5 h-5" />
@@ -1623,57 +2079,70 @@ function WorkspaceApp() {
         </button>
       </nav>
 
-      {/* Mobile Full Navigation Drawer */}
+      {/* Mobile Full Navigation Drawer (Grouped) */}
       {mobileMenuOpen && (
         <div className="md:hidden fixed inset-0 z-40 bg-slate-900/50 flex flex-col justify-end no-print">
-          <div className="bg-white rounded-t-2xl max-h-[80vh] overflow-y-auto p-5 pb-20 space-y-4">
+          <div className="bg-white rounded-t-2xl max-h-[82vh] overflow-y-auto p-5 pb-20 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <div className="text-sm font-bold text-[#0F2744]">
-                  {currentUser.displayName}
-                </div>
-                <div className="text-xs text-slate-500">
-                  {currentUser.designation &&
-                  currentUser.designation !== getRoleDisplayLabel(currentUser.role)
-                    ? `${currentUser.designation} · ${getRoleDisplayLabel(currentUser.role)}`
-                    : getRoleDisplayLabel(currentUser.role)}
+              <div className="flex items-center gap-3 min-w-0">
+                <BrandMark size={34} />
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#0F2744] truncate">
+                    {currentUser.displayName}
+                  </div>
+                  <div className="text-xs text-slate-500 truncate">
+                    {currentUser.designation &&
+                    currentUser.designation !== getRoleDisplayLabel(currentUser.role)
+                      ? `${currentUser.designation} · ${getRoleDisplayLabel(currentUser.role)}`
+                      : getRoleDisplayLabel(currentUser.role)}
+                  </div>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 className="p-2 text-slate-500"
+                aria-label="Close navigation menu"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`flex items-center gap-2.5 px-3 py-3 rounded-xl text-xs font-medium text-left min-h-[44px] ${
-                      active
-                        ? 'bg-[#0F2744] text-white'
-                        : 'bg-slate-50 text-slate-700 border border-slate-200'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
+            <div className="space-y-4">
+              {navGroups.map((group) => (
+                <div key={group.key}>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                    {group.label}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab(item.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-left min-h-[44px] ${
+                            active
+                              ? 'bg-[#0F2744] text-white'
+                              : 'bg-slate-50 text-slate-700 border border-slate-200'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2 pt-2 border-t border-slate-100">
               {hasDeviceBiometric && (
                 <button
                   type="button"

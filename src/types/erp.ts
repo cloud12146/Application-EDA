@@ -66,6 +66,9 @@ export interface UserAccount {
   designation?: string;
   territory?: string;
   fcmEnabled?: boolean;
+  username?: string;
+  mustChangePassword?: boolean;
+  authMethod?: 'google' | 'email_password' | 'internal_username';
   createdAt: any;
   updatedAt: any;
 }
@@ -87,9 +90,28 @@ export interface Employee {
   geofenceRadiusM?: number;
   status: 'Active' | 'Inactive' | 'On Leave';
   joiningDate?: string;
+  username?: string;
+  mustChangePassword?: boolean;
+  authMethod?: 'google' | 'email_password' | 'internal_username';
   isDemo?: boolean;
   createdAt: any;
   updatedAt: any;
+}
+
+export interface EmployeeCreationLog {
+  id: string;
+  employeeId: string;
+  uid: string;
+  employeeCode: string;
+  sequenceNumber: number;
+  username: string;
+  fullName: string;
+  role: string;
+  department: string;
+  designation?: string;
+  createdByUid: string;
+  createdByEmail?: string;
+  createdAt: any;
 }
 
 export interface AttendanceRecord {

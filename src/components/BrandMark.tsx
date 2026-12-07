@@ -1,12 +1,17 @@
 import React from 'react';
 
-export const BrandMark: React.FC<{ size?: number; className?: string }> = ({
-  size = 36,
-  className = '',
-}) => (
+export const BrandMark: React.FC<{
+  size?: number;
+  className?: string;
+  surface?: 'white' | 'transparent';
+}> = ({ size = 36, className = '', surface = 'white' }) => (
   <div
     style={{ width: size, height: size }}
-    className={`rounded-xl overflow-hidden bg-white shrink-0 ring-1 ring-slate-200/80 shadow-sm flex items-center justify-center p-0.5 ${className}`}
+    className={`rounded-xl shrink-0 flex items-center justify-center ${
+      surface === 'white'
+        ? 'bg-white ring-1 ring-slate-200/80 shadow-xs p-1'
+        : 'bg-transparent p-0'
+    } ${className}`}
   >
     <img
       src="/glacetor-emblem.png"
@@ -14,6 +19,26 @@ export const BrandMark: React.FC<{ size?: number; className?: string }> = ({
       width={size}
       height={size}
       className="w-full h-full object-contain block"
+    />
+  </div>
+);
+
+export const BrandWordmark: React.FC<{
+  heightClass?: string;
+  className?: string;
+  framed?: boolean;
+}> = ({ heightClass = 'h-9', className = '', framed = false }) => (
+  <div
+    className={
+      framed
+        ? `inline-flex items-center rounded-xl bg-white px-3.5 py-2 border border-slate-200/80 shadow-xs ${className}`
+        : `inline-flex items-center ${className}`
+    }
+  >
+    <img
+      src="/glacetor-logo-transparent.png"
+      alt="Glacetor Remedies Pvt. Ltd."
+      className={`${heightClass} w-auto object-contain block`}
     />
   </div>
 );
@@ -27,7 +52,7 @@ interface BrandLoaderProps {
 }
 
 export const BrandLoader: React.FC<BrandLoaderProps> = ({
-  size = 76,
+  size = 78,
   label = 'Loading Glacetor Remedies ERP...',
   showFullLogo = false,
   inline = false,
@@ -40,7 +65,7 @@ export const BrandLoader: React.FC<BrandLoaderProps> = ({
         style={{ width: size, height: size }}
         aria-hidden="true"
       >
-        <span className="absolute inset-0 rounded-full border-2 border-cyan-400/30 border-t-cyan-400 border-r-[#38BDF8] animate-glacetor-orbit" />
+        <span className="absolute inset-0 rounded-full border-2 border-cyan-400/30 border-t-[#0EA5B7] border-r-[#0F2744] animate-glacetor-orbit" />
         <img
           src="/glacetor-emblem.png"
           alt=""
@@ -58,21 +83,21 @@ export const BrandLoader: React.FC<BrandLoaderProps> = ({
     >
       <div
         className="relative flex items-center justify-center"
-        style={{ width: size + 24, height: size + 24 }}
+        style={{ width: size + 28, height: size + 28 }}
       >
         {/* Outer rotating orbital ring */}
         <div
-          className="absolute inset-0 rounded-full border-[3px] border-slate-200 border-t-[#38BDF8] border-r-[#0F2744] animate-glacetor-orbit"
+          className="absolute inset-0 rounded-full border-[3px] border-slate-200 border-t-[#0EA5B7] border-r-[#0F2744] animate-glacetor-orbit"
           aria-hidden="true"
         />
-        {/* Secondary counter-subtle halo */}
+        {/* Secondary counter-rotating subtle accent arc */}
         <div
-          className="absolute inset-1.5 rounded-full border border-cyan-500/20"
+          className="absolute inset-1.5 rounded-full border border-transparent border-b-[#35B5C7]/60 border-l-[#242B64]/40 animate-glacetor-orbit-reverse"
           aria-hidden="true"
         />
-        {/* Animated Glacetor Emblem on White Background */}
+        {/* Animated Transparent Glacetor Emblem on Crisp White Surface */}
         <div
-          className="rounded-full overflow-hidden bg-white shadow-md ring-1 ring-slate-200 flex items-center justify-center animate-glacetor-breathe"
+          className="rounded-full bg-white shadow-sm ring-1 ring-slate-200/90 flex items-center justify-center animate-glacetor-breathe p-2"
           style={{ width: size, height: size }}
         >
           <img
@@ -80,23 +105,15 @@ export const BrandLoader: React.FC<BrandLoaderProps> = ({
             alt="Glacetor Remedies"
             width={size}
             height={size}
-            className="w-full h-full object-contain p-1.5"
+            className="w-full h-full object-contain"
           />
         </div>
       </div>
 
-      {showFullLogo && (
-        <div className="bg-white rounded-xl px-4 py-2 border border-slate-200 shadow-sm">
-          <img
-            src="/glacetor-logo-white.png"
-            alt="Glacetor Remedies Pvt. Ltd."
-            className="h-9 sm:h-11 w-auto object-contain mx-auto"
-          />
-        </div>
-      )}
+      {showFullLogo && <BrandWordmark heightClass="h-9 sm:h-11" framed />}
 
       {label && (
-        <div className="text-sm font-medium text-slate-600 tracking-tight">
+        <div className="text-xs sm:text-sm font-medium text-slate-600 tracking-tight">
           {label}
         </div>
       )}

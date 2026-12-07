@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 
 const API_BASE_OVERRIDE_KEY = 'glacetor_api_base_url';
+const AUTH_API_BASE_OVERRIDE_KEY = 'glacetor_auth_api_base_url';
 
 function normalizeBaseUrl(raw?: string | null): string {
   const trimmed = (raw || '').trim();
@@ -20,6 +21,18 @@ export function getApiBaseUrl(): string {
   return '';
 }
 
+export function getAuthApiBaseUrl(): string {
+  const authEnvUrl = normalizeBaseUrl(import.meta.env.VITE_AUTH_API_BASE_URL);
+  if (authEnvUrl) return authEnvUrl;
+  try {
+    const storedAuth = normalizeBaseUrl(localStorage.getItem(AUTH_API_BASE_OVERRIDE_KEY));
+    if (storedAuth) return storedAuth;
+  } catch {
+    // ignore storage errors
+  }
+  return getApiBaseUrl();
+}
+
 export function setCustomApiBaseUrl(url: string): void {
   try {
     const normalized = normalizeBaseUrl(url);
@@ -27,6 +40,19 @@ export function setCustomApiBaseUrl(url: string): void {
       localStorage.setItem(API_BASE_OVERRIDE_KEY, normalized);
     } else {
       localStorage.removeItem(API_BASE_OVERRIDE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function setCustomAuthApiBaseUrl(url: string): void {
+  try {
+    const normalized = normalizeBaseUrl(url);
+    if (normalized) {
+      localStorage.setItem(AUTH_API_BASE_OVERRIDE_KEY, normalized);
+    } else {
+      localStorage.removeItem(AUTH_API_BASE_OVERRIDE_KEY);
     }
   } catch {
     // ignore storage errors
@@ -50,6 +76,20 @@ export function buildApiUrl(path: string): string {
   if (isNativeAndroidApp()) {
     throw new Error(
       'Backend server URL is not configured for this Android APK. Rebuild the APK with VITE_API_BASE_URL set to your hosted server URL.'
+    );
+  }
+  return cleanPath;
+}
+
+export function buildAuthApiUrl(path: string): string {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const base = getAuthApiBaseUrl();
+  if (base) {
+    return `${base}${cleanPath}`;
+  }
+  if (isNativeAndroidApp()) {
+    throw new Error(
+      'Dedicated Cloud Run Auth Backend URL is not configured. Rebuild with VITE_AUTH_API_BASE_URL set to your Cloud Run service URL.'
     );
   }
   return cleanPath;

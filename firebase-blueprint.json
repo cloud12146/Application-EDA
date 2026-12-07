@@ -16,6 +16,9 @@
         "designation": { "type": "string", "maxLength": 80 },
         "territory": { "type": "string", "maxLength": 120 },
         "fcmEnabled": { "type": "boolean" },
+        "username": { "type": "string", "maxLength": 64 },
+        "mustChangePassword": { "type": "boolean" },
+        "authMethod": { "type": "string", "enum": ["google", "email_password", "internal_username"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -55,6 +58,9 @@
         "geofenceRadiusM": { "type": "number" },
         "status": { "type": "string", "enum": ["Active", "Inactive", "On Leave"] },
         "joiningDate": { "type": "string", "maxLength": 32 },
+        "username": { "type": "string", "maxLength": 64 },
+        "mustChangePassword": { "type": "boolean" },
+        "authMethod": { "type": "string", "enum": ["google", "email_password", "internal_username"] },
         "isDemo": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -554,6 +560,77 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "employeeName", "expenseDate", "category", "amount", "description", "status", "createdAt", "updatedAt"]
+    },
+    "EmployeeCounter": {
+      "title": "EmployeeCounter",
+      "description": "Server-only atomic sequence counter for permanent GR-XX-NNN employee IDs.",
+      "type": "object",
+      "properties": {
+        "highestAssigned": { "type": "number" },
+        "nextSequence": { "type": "number" },
+        "initializedFromExisting": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["highestAssigned", "nextSequence", "updatedAt"]
+    },
+    "EmployeeAuthSecret": {
+      "title": "EmployeeAuthSecret",
+      "description": "Server-only salted scrypt credential hashes and lockout state (never client-accessible).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "employeeCode": { "type": "string", "maxLength": 32 },
+        "username": { "type": "string", "maxLength": 64 },
+        "usernameNormalized": { "type": "string", "maxLength": 64 },
+        "passwordHash": { "type": "string", "maxLength": 256 },
+        "passwordSalt": { "type": "string", "maxLength": 128 },
+        "hashAlgorithm": { "type": "string", "enum": ["scrypt"] },
+        "mustChangePassword": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "failedAttempts": { "type": "number" },
+        "lockedUntilMs": { "type": "number" },
+        "passwordUpdatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "employeeId", "employeeCode", "username", "usernameNormalized", "passwordHash", "passwordSalt", "hashAlgorithm", "mustChangePassword", "isActive", "createdAt", "updatedAt"]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Server-only atomic username uniqueness index.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "employeeCode": { "type": "string", "maxLength": 32 },
+        "username": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "employeeId", "employeeCode", "username", "createdAt"]
+    },
+    "EmployeeCreationLog": {
+      "title": "EmployeeCreationLog",
+      "description": "Immutable backend audit log for permanent employee ID assignments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "employeeCode": { "type": "string", "maxLength": 32 },
+        "sequenceNumber": { "type": "number" },
+        "username": { "type": "string", "maxLength": 64 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "employeeId", "uid", "employeeCode", "sequenceNumber", "username", "fullName", "role", "department", "createdByUid", "createdAt"]
     }
   },
   "firestore": {
@@ -648,6 +725,22 @@
     "/expenses/{expenseId}": {
       "schema": { "$ref": "#/entities/ExpenseClaim" },
       "description": "Field sales travel and daily expense claims with receipt images and approval workflow."
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/EmployeeCounter" },
+      "description": "Server-only atomic sequence counters (denied to all client SDKs)."
+    },
+    "/employeeAuth/{uid}": {
+      "schema": { "$ref": "#/entities/EmployeeAuthSecret" },
+      "description": "Server-only scrypt password hashes and lockout metadata (denied to all client SDKs)."
+    },
+    "/usernames/{usernameKey}": {
+      "schema": { "$ref": "#/entities/UsernameReservation" },
+      "description": "Server-only username uniqueness lock documents (denied to all client SDKs)."
+    },
+    "/employeeCreationLogs/{logId}": {
+      "schema": { "$ref": "#/entities/EmployeeCreationLog" },
+      "description": "Immutable employee ID assignment audit log (readable only by Super Admin, writable only by backend)."
     }
   }
 }

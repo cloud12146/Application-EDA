@@ -107,7 +107,8 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'isActive', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'uid', 'email', 'displayName', 'role', 'employeeId', 'isActive',
-          'phone', 'department', 'designation', 'territory', 'fcmEnabled', 'createdAt', 'updatedAt'
+          'phone', 'department', 'designation', 'territory', 'fcmEnabled',
+          'username', 'mustChangePassword', 'authMethod', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && isNonEmptyStr(data.email, 254)
@@ -120,6 +121,9 @@ service cloud.firestore {
         && isOptStr(data, 'designation', 80)
         && isOptStr(data, 'territory', 120)
         && isOptBool(data, 'fcmEnabled')
+        && isOptStr(data, 'username', 64)
+        && isOptBool(data, 'mustChangePassword')
+        && (!('authMethod' in data) || data.authMethod in ['google', 'email_password', 'internal_username'])
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -154,6 +158,7 @@ service cloud.firestore {
           'id', 'uid', 'employeeCode', 'fullName', 'email', 'phone', 'role',
           'department', 'designation', 'territory', 'assignedWarehouse',
           'geofenceLat', 'geofenceLng', 'geofenceRadiusM', 'status', 'joiningDate',
+          'username', 'mustChangePassword', 'authMethod',
           'isDemo', 'createdAt', 'updatedAt'
         ])
         && isNonEmptyStr(data.employeeCode, 32)
@@ -172,6 +177,9 @@ service cloud.firestore {
         && isOptNum(data, 'geofenceLng')
         && isOptNum(data, 'geofenceRadiusM')
         && isOptStr(data, 'joiningDate', 32)
+        && isOptStr(data, 'username', 64)
+        && isOptBool(data, 'mustChangePassword')
+        && (!('authMethod' in data) || data.authMethod in ['google', 'email_password', 'internal_username'])
         && isOptBool(data, 'isDemo')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -843,29 +851,31 @@ service cloud.firestore {
       allow delete: if isValidId(emailKey) && isAdmin();
     }
 
-    // 5. Employees (PII isolated)
+    // 5. Employees (PII isolated; permanent employeeCode & username immutable)
     match /employees/{employeeId} {
       allow get: if isValidId(employeeId) && isVerifiedUser()
         && (isManagerOrAdmin() || existing().uid == request.auth.uid || existing().email == request.auth.token.email);
       allow list: if isVerifiedUser()
         && (isManagerOrAdmin() || resource.data.uid == request.auth.uid || resource.data.email == request.auth.token.email);
-      allow create: if isValidId(employeeId) && isAdmin()
+      allow create: if isValidId(employeeId) && isSuperAdmin()
         && isValidEmployee(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(employeeId) && isVerifiedUser()
         && isValidEmployee(incoming())
         && incoming().createdAt == existing().createdAt
+        && incoming().employeeCode == existing().employeeCode
+        && (!('username' in existing()) || incoming().username == existing().username)
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isSuperAdmin() ||
           (
             existing().email == request.auth.token.email
             && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])
             && incoming().uid == request.auth.uid
           )
         );
-      allow delete: if isValidId(employeeId) && isAdmin();
+      allow delete: if isValidId(employeeId) && isSuperAdmin();
     }
 
     // 6. Attendance
@@ -1303,6 +1313,28 @@ service cloud.firestore {
           isAdmin() ||
           (existing().userId == request.auth.uid && existing().status in ['Draft', 'Rejected'])
         );
+    }
+
+    // 25. Backend-Only Atomic Sequence Counters (Admin SDK only)
+    match /counters/{counterId} {
+      allow read, write: if false;
+    }
+
+    // 26. Backend-Only Employee Salted Scrypt Credentials (Admin SDK only)
+    match /employeeAuth/{uid} {
+      allow read, write: if false;
+    }
+
+    // 27. Backend-Only Username Uniqueness Index (Admin SDK only)
+    match /usernames/{usernameKey} {
+      allow read, write: if false;
+    }
+
+    // 28. Immutable Employee ID Assignment Audit Logs (Super Admin read-only)
+    match /employeeCreationLogs/{logId} {
+      allow get: if isValidId(logId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create, update, delete: if false;
     }
   }
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   GoogleAuthProvider,
   sendPasswordResetEmail,
+  signInWithCustomToken,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -18,8 +19,13 @@ import {
   LogOut,
   Mail,
   ShieldCheck,
+  UserCheck,
 } from 'lucide-react';
 import { auth, db, handleFirestoreError, isFirebaseConfigured, OperationType } from '../lib/firebase';
+import {
+  loginEmployeeWithUsername,
+  submitFirstLoginPasswordChange,
+} from '../lib/employeeAuthApi';
 import {
   checkBiometricSupport,
   clearDeviceBiometricBinding,
@@ -32,7 +38,7 @@ import {
 import { logActivity } from '../lib/erpActions';
 import { getRoleDisplayLabel } from '../lib/roles';
 import { UserAccount } from '../types/erp';
-import { BrandLoader, BrandMark } from './BrandMark';
+import { BrandLoader, BrandMark, BrandWordmark } from './BrandMark';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface AuthPortalProps {
@@ -41,8 +47,10 @@ interface AuthPortalProps {
   needsFirstAdminSetup: boolean;
   pendingApproval: boolean;
   accountDeactivated: boolean;
+  forcePasswordChange?: boolean;
   biometricLocked?: boolean;
   onBootstrapComplete: () => void;
+  onPasswordChangeComplete?: () => void;
   onBiometricUnlock?: () => void;
 }
 
@@ -52,13 +60,20 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   needsFirstAdminSetup,
   pendingApproval,
   accountDeactivated,
+  forcePasswordChange = false,
   biometricLocked = false,
   onBootstrapComplete,
+  onPasswordChangeComplete,
   onBiometricUnlock,
 }) => {
+  const [credentialTab, setCredentialTab] = useState<'username' | 'email'>('username');
   const [mode, setMode] = useState<'login' | 'reset'>('login');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [currentTempPassword, setCurrentTempPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
@@ -87,18 +102,11 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
 
   if (!isFirebaseConfigured) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-[#F4F7FA] flex items-center justify-center p-4">
         <div className="max-w-xl w-full bg-white border border-slate-200 rounded-2xl p-8 shadow-sm">
-          <div className="flex items-center gap-3 mb-4">
-            <BrandMark size={40} />
-            <div>
-              <h1 className="text-xl font-bold text-[#0F2744]">
-                Glacetor Remedies Pvt. Ltd.
-              </h1>
-              <p className="text-xs text-slate-500">
-                Firebase Backend Setup Required
-              </p>
-            </div>
+          <div className="flex items-center justify-between gap-4 mb-5 pb-4 border-b border-slate-100">
+            <BrandWordmark heightClass="h-10" />
+            <span className="text-xs font-mono text-slate-500">Setup Required</span>
           </div>
           <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm mb-4">
             Firebase credentials are not yet configured in{' '}
@@ -202,6 +210,55 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
     }
   };
 
+  const handleUsernameLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setInfoMsg('');
+    if (!username.trim() || !password) {
+      setErrorMsg('Please enter your company username (e.g. MANISH@GR001) and password.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await loginEmployeeWithUsername(username.trim(), password);
+      await signInWithCustomToken(auth, res.customToken);
+      setPassword('');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Employee sign-in failed. Verify username and password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFirstPasswordChangeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firebaseUser) return;
+    setErrorMsg('');
+    setInfoMsg('');
+    if (!currentTempPassword || !newPassword || !confirmNewPassword) {
+      setErrorMsg('Complete all password fields to activate your account.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setErrorMsg('New password and confirmation do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const idToken = await firebaseUser.getIdToken();
+      await submitFirstLoginPasswordChange(idToken, currentTempPassword, newPassword);
+      await firebaseUser.getIdToken(true);
+      setCurrentTempPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      onPasswordChangeComplete?.();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to update password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -217,7 +274,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
       const code = err?.code || '';
       if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
         setErrorMsg(
-          'Email/Password sign-in is not yet enabled in the Firebase Console. Please sign in with Google below or enable Email/Password under Firebase Console > Authentication > Sign-in method.'
+          'Email/Password sign-in is not yet enabled in the Firebase Console. Please sign in with Google below or use Company Username login.'
         );
       } else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
         setErrorMsg('Invalid email or password. Use Password Reset or sign in with Google.');
@@ -327,9 +384,9 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
 
   if (firebaseUser && needsFirstAdminSetup) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-[#F4F7FA] flex items-center justify-center p-4">
         <div className="max-w-lg w-full bg-white border border-slate-200 rounded-2xl p-6 md:p-8 shadow-sm">
-          <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-100">
             <div className="flex items-center gap-3">
               <BrandMark size={40} />
               <div>
@@ -440,13 +497,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
 
   if (firebaseUser && currentUser && biometricLocked && localBinding && localBinding.userId === currentUser.uid) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-[#F4F7FA] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 md:p-8 shadow-sm text-center space-y-5">
-          <div className="flex flex-col items-center gap-2">
-            <BrandMark size={44} />
-            <div className="text-xs font-semibold uppercase tracking-wider text-[#15803D]">
-              Glacetor Remedies Pvt. Ltd.
-            </div>
+          <div className="flex flex-col items-center gap-2.5">
+            <BrandWordmark heightClass="h-9" />
           </div>
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
@@ -504,10 +558,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
 
   if (firebaseUser && (pendingApproval || accountDeactivated)) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-[#F4F7FA] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 shadow-sm text-center">
-          <div className="flex justify-center mb-4">
-            <BrandMark size={48} />
+          <div className="flex justify-center mb-5">
+            <BrandWordmark heightClass="h-9" />
           </div>
           <h1 className="text-lg font-bold text-[#0F2744] mb-2">
             {accountDeactivated ? 'Account Deactivated' : 'Role Assignment Pending'}
@@ -515,11 +569,15 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
           <p className="text-sm text-slate-600 mb-6 leading-relaxed">
             {accountDeactivated ? (
               <>
-                Your account (<span className="font-medium">{firebaseUser.email}</span>) has been deactivated by an administrator. Contact Glacetor Remedies IT/HR for reactivation.
+                Your account (
+                <span className="font-medium">
+                  {currentUser?.username || firebaseUser.email}
+                </span>
+                ) has been deactivated by an administrator. Contact Glacetor Remedies IT/HR for reactivation.
               </>
             ) : (
               <>
-                You are signed in as <span className="font-medium">{firebaseUser.email}</span>. For security, employees cannot self-assign roles. Ask your Glacetor Remedies Admin to add your email in the Employees directory and assign your role.
+                You are signed in as <span className="font-medium">{firebaseUser.email}</span>. For security, employees cannot self-assign roles. Ask your Glacetor Remedies Super Admin to provision your account and assign your role.
               </>
             )}
           </p>
@@ -529,60 +587,146 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#0F2744] hover:bg-[#16355C] rounded-lg transition-colors"
           >
             <LogOut className="w-4 h-4" />
-            Sign Out & Switch Account
+            Sign Out &amp; Switch Account
           </button>
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
-      {/* Left Corporate Context Column */}
-      <div className="lg:w-5/12 bg-[#0F2744] text-white p-8 lg:p-12 flex flex-col justify-between">
-        <div>
-          <div className="flex items-center justify-between gap-4 mb-8">
-            <div className="flex items-center gap-3">
-              <BrandMark size={44} />
+  if (firebaseUser && currentUser && forcePasswordChange) {
+    return (
+      <div className="min-h-screen bg-[#F4F7FA] flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 md:p-8 shadow-sm space-y-5">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div className="flex items-center gap-2.5">
+              <BrandMark size={36} />
               <div>
-                <div className="text-base font-bold tracking-tight">
-                  Glacetor Remedies Pvt. Ltd.
-                </div>
-                <div className="text-xs text-slate-300">
-                  Business Management System
-                </div>
+                <h1 className="text-base font-bold text-[#0F2744]">
+                  Password Update Required
+                </h1>
+                <p className="text-[11px] text-slate-500">
+                  {currentUser.displayName} · {currentUser.username || currentUser.email}
+                </p>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => signOut(auth)}
+              className="text-xs text-slate-500 hover:text-slate-900 flex items-center gap-1"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
+            For security, you must replace your Super Admin-assigned temporary password before entering your workspace. Use at least 8 characters with uppercase, lowercase, a digit, and a special character.
+          </div>
+
+          {errorMsg && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleFirstPasswordChangeSubmit} className="space-y-3.5">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Temporary Password
+              </label>
+              <input
+                type="password"
+                required
+                value={currentTempPassword}
+                onChange={(e) => setCurrentTempPassword(e.target.value)}
+                placeholder="Enter assigned temporary password"
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2744]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                New Permanent Password
+              </label>
+              <input
+                type="password"
+                required
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Min 8 chars (A-Z, a-z, 0-9, symbol)"
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2744]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Confirm New Password
+              </label>
+              <input
+                type="password"
+                required
+                value={confirmNewPassword}
+                onChange={(e) => setConfirmNewPassword(e.target.value)}
+                placeholder="Re-enter new password"
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2744]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-3 px-4 text-sm font-semibold text-white bg-[#0F2744] hover:bg-[#16355C] rounded-lg transition-colors flex items-center justify-center gap-2 min-h-[44px] disabled:opacity-60"
+            >
+              {loading ? <BrandLoader inline size={18} /> : <KeyRound className="w-4 h-4" />}
+              {loading ? 'Updating Password...' : 'Set Password & Enter Workspace'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F4F7FA] flex flex-col lg:flex-row">
+      {/* Left Corporate Context Column */}
+      <div className="lg:w-5/12 bg-gradient-to-br from-[#0F2744] via-[#152E52] to-[#1D2856] text-white p-8 lg:p-12 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-[#0B1D33]">
+        <div>
+          <div className="flex items-center justify-between gap-4 mb-8">
+            <BrandWordmark heightClass="h-10 sm:h-11" framed />
             <PWAInstallButton />
           </div>
 
-          <div className="mb-7 inline-block rounded-xl bg-white px-4 py-2.5 border border-white/20 shadow-sm">
-            <img
-              src="/glacetor-logo-white.png"
-              alt="Glacetor Remedies Pvt. Ltd. Logo"
-              className="h-12 w-auto object-contain"
-            />
+          <div className="text-xs font-semibold uppercase tracking-widest text-[#35B5C7] mb-3">
+            Enterprise Pharmaceutical ERP
           </div>
 
           <h2 className="text-2xl lg:text-3xl font-bold tracking-tight leading-snug mb-4 [text-wrap:balance]">
-            Unified Pharmaceutical ERP & Field Force Operations
+            Unified Field Operations, Pharma Supply &amp; Governance
           </h2>
           <p className="text-sm text-slate-300 leading-relaxed max-w-md">
-            Authorized role-based workspace for field medical representatives, warehouse stock managers, distributors, and corporate leadership.
+            Role-based enterprise workspace built for Glacetor Remedies Pvt. Ltd. medical representatives, regional managers, stockists, and executive leadership.
           </p>
         </div>
 
-        <div className="mt-10 pt-6 border-t border-white/15 grid grid-cols-2 gap-4 text-xs">
+        <div className="mt-10 pt-6 border-t border-white/15 grid grid-cols-2 gap-5 text-xs">
           <div>
-            <div className="font-semibold text-white mb-1">Field Operations</div>
-            <div className="text-slate-300">
-              Permission-based GPS check-in, route history & geofenced attendance
+            <div className="font-semibold text-white mb-1 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#35B5C7]" />
+              Field Force Telemetry
+            </div>
+            <div className="text-slate-300 leading-relaxed">
+              Geofenced attendance, route trails, doctor calls &amp; monthly tour planning
             </div>
           </div>
           <div>
-            <div className="font-semibold text-white mb-1">Pharma Inventory</div>
-            <div className="text-slate-300">
-              Batch-level expiry tracking, atomic stock ledger & distributor dispatch
+            <div className="font-semibold text-white mb-1 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#35B5C7]" />
+              Batch &amp; Ledger Control
+            </div>
+            <div className="text-slate-300 leading-relaxed">
+              Batch expiry tracking, atomic warehouse ledger &amp; GST order invoicing
             </div>
           </div>
         </div>
@@ -592,15 +736,18 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
       <div className="flex-1 flex items-center justify-center p-6 lg:p-12">
         <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 md:p-8 shadow-sm">
           <div className="mb-6">
-            <div className="flex items-center gap-2 text-xs font-medium text-[#15803D] mb-1">
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Authorized Corporate Portal</span>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2 text-xs font-medium text-[#0E94B4]">
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Authorized Corporate Portal</span>
+              </div>
+              <BrandMark size={30} surface="transparent" />
             </div>
             <h1 className="text-xl font-bold text-slate-900">
               {mode === 'login' ? 'Sign in to your workspace' : 'Reset your password'}
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Role permissions are enforced automatically by Firebase Security Rules.
+              Access scopes and data isolation are enforced by Firebase Security Rules.
             </p>
           </div>
 
@@ -695,15 +842,97 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
             <span>Continue with Google Workspace</span>
           </button>
 
-          <div className="relative flex items-center justify-center mb-5">
+          <div className="relative flex items-center justify-center mb-4">
             <div className="border-t border-slate-200 w-full" />
             <span className="bg-white px-3 text-xs text-slate-400 whitespace-nowrap">
-              or corporate credentials
+              or employee credentials
             </span>
             <div className="border-t border-slate-200 w-full" />
           </div>
 
-          {mode === 'login' ? (
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg mb-4 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setCredentialTab('username');
+                setMode('login');
+                setErrorMsg('');
+                setInfoMsg('');
+              }}
+              className={`py-2 px-2.5 rounded-md font-semibold transition-colors ${
+                credentialTab === 'username'
+                  ? 'bg-white text-[#0F2744] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Employee Username
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCredentialTab('email');
+                setMode('login');
+                setErrorMsg('');
+                setInfoMsg('');
+              }}
+              className={`py-2 px-2.5 rounded-md font-semibold transition-colors ${
+                credentialTab === 'email'
+                  ? 'bg-white text-[#0F2744] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Corporate Email
+            </button>
+          </div>
+
+          {credentialTab === 'username' ? (
+            <form onSubmit={handleUsernameLogin} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Company Username
+                </label>
+                <div className="relative">
+                  <UserCheck className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    autoCapitalize="characters"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value.toUpperCase())}
+                    placeholder="MANISH@GR001"
+                    className="w-full pl-9 pr-3 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2744]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter assigned password"
+                    className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2744]"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  No personal email or Gmail needed. Forgot password? Contact Super Admin to issue a reset.
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-[#0F2744] hover:bg-[#16355C] rounded-lg transition-colors min-h-[44px] flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                {loading && <BrandLoader inline size={18} />}
+                <span>{loading ? 'Authenticating...' : 'Sign In with Username'}</span>
+              </button>
+            </form>
+          ) : mode === 'login' ? (
             <form onSubmit={handleEmailLogin} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">

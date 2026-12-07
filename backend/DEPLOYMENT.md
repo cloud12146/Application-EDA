@@ -1,0 +1,129 @@
+# Glacetor Remedies — Dedicated Cloud Run Auth Backend Deployment Guide
+
+This package runs the **Glacetor Remedies Employee Authentication & Atomic ID Service** on a dedicated **Google Cloud Run** service in your own Google Cloud / Firebase project (`ethereal-anthem-x53bd`), isolated from the shared AI Studio preview service account.
+
+---
+
+## 1. Prerequisites & Billing
+- Project ID: `ethereal-anthem-x53bd`
+- Firestore Database ID: `ai-studio-45292b3d-59bf-4bfa-a83d-af755d677316`
+- Cloud Run & Cloud Build require the **Blaze (Pay-as-you-go)** billing plan on `ethereal-anthem-x53bd`.
+- **Estimated Monthly Cost (Small/Medium Pharma Field Force)**:
+  - **Cloud Run**: First **2,000,000 requests/month**, **180,000 vCPU-seconds**, and **360,000 GiB-seconds** are free. Typical employee login & admin operations (< 50,000 req/month with `min-instances=0`) cost **~$0/month** (minor Cloud Build / Artifact Registry storage cents only if images accumulate).
+  - **Firestore**: 50,000 read units and 40,000 write units/day free.
+  - **Firebase Auth**: Custom tokens and email/Google accounts up to 50,000 MAU free.
+
+---
+
+## 2. Create Dedicated Service Account & Minimum IAM Roles
+
+Run these commands from your authenticated `gcloud` CLI or Google Cloud Shell (replace region if desired, e.g. `asia-southeast1` matching your Firebase/Cloud Run region):
+
+```bash
+export PROJECT_ID="ethereal-anthem-x53bd"
+export REGION="asia-southeast1"
+export SA_NAME="glacetor-auth-backend"
+export SA_EMAIL="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+
+gcloud config set project "${PROJECT_ID}"
+
+# 1. Enable required Google Cloud APIs
+gcloud services enable \
+  run.googleapis.com \
+  cloudbuild.googleapis.com \
+  artifactregistry.googleapis.com \
+  iamcredentials.googleapis.com \
+  firestore.googleapis.com \
+  firebaseauth.googleapis.com
+
+# 2. Create the dedicated project-owned service account (NO JSON keys downloaded)
+gcloud iam service-accounts create "${SA_NAME}" \
+  --display-name="Glacetor Auth Cloud Run Backend"
+
+# 3. Grant ONLY minimum required IAM roles (never Owner or Editor)
+gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role="roles/datastore.user"
+
+gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role="roles/firebaseauth.admin"
+
+# 4. Allow the service account to sign Custom Tokens for itself via IAM signBlob (no key files)
+gcloud iam service-accounts add-iam-policy-binding "${SA_EMAIL}" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role="roles/iam.serviceAccountTokenCreator"
+```
+
+---
+
+## 3. Deploy Firestore Security Rules
+
+From the repository root:
+
+```bash
+npx firebase login
+npx firebase use ethereal-anthem-x53bd
+npx firebase deploy --only firestore:rules --project ethereal-anthem-x53bd
+```
+
+*(Ensure `firebase.json` points `"firestore": { "rules": "firestore.rules" }` if initializing Firebase CLI for the first time.)*
+
+---
+
+## 4. Deploy Dedicated Cloud Run Service
+
+From the `backend/` directory:
+
+```bash
+cd backend
+
+gcloud run deploy glacetor-auth-backend \
+  --source . \
+  --region "${REGION}" \
+  --platform managed \
+  --service-account "${SA_EMAIL}" \
+  --allow-unauthenticated \
+  --min-instances 0 \
+  --max-instances 5 \
+  --memory 512Mi \
+  --set-env-vars "FIREBASE_PROJECT_ID=ethereal-anthem-x53bd,FIRESTORE_DATABASE_ID=ai-studio-45292b3d-59bf-4bfa-a83d-af755d677316,BOOTSTRAP_SUPER_ADMIN_EMAIL=dp7037506@gmail.com,ALLOWED_ORIGINS=https://ethereal-anthem-x53bd.web.app,https://ethereal-anthem-x53bd.firebaseapp.com,https://localhost,capacitor://localhost"
+```
+
+Note the Cloud Run Service URL printed at the end (for example `https://glacetor-auth-backend-xxxxx-as.a.run.app`).
+
+Verify health:
+```bash
+curl -s https://<YOUR-CLOUD-RUN-URL>/api/health
+```
+
+---
+
+## 5. Wire Frontend & Android Build to Dedicated Backend
+
+Set `VITE_AUTH_API_BASE_URL` (or `VITE_API_BASE_URL`) to your Cloud Run Service URL before building the web app or Android APK:
+
+```bash
+VITE_AUTH_API_BASE_URL="https://<YOUR-CLOUD-RUN-URL>" npm run build
+```
+
+You can also inspect or configure the backend URL in the Super Admin **Company Settings** panel if needed, without hardcoding secrets.
+
+---
+
+## 6. Provision Initial Employees (Manish Sharma & Deepak Kushwah)
+
+Run with Application Default Credentials (`gcloud auth application-default login` or from Cloud Shell) after confirming zero conflicts:
+
+```bash
+cd backend
+npm install
+
+# Step 1: Safe read-only dry-run & conflict check
+npm run seed:employees
+
+# Step 2: Create GR-MS-001 & GR-DK-002 (prints one-time temporary passwords to your terminal ONCE)
+npx tsx scripts/seedInitialEmployees.ts --confirm
+```
+
+Save the generated temporary passwords securely and share them individually with each employee. Both accounts require changing their temporary password on first login.
