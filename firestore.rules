@@ -1081,7 +1081,6 @@ service cloud.firestore {
           (
             existing().assignedEmployeeUid == request.auth.uid
             && incoming().assignedEmployeeUid == existing().assignedEmployeeUid
-            && incoming().outstandingBalance == existing().outstandingBalance
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'businessName', 'phone', 'address', 'city', 'category', 'lat', 'lng', 'updatedAt'
             ])
