@@ -33,6 +33,10 @@ export function getAuthApiBaseUrl(): string {
   return getApiBaseUrl();
 }
 
+export function hasConfiguredAuthApiBaseUrl(): boolean {
+  return Boolean(getAuthApiBaseUrl());
+}
+
 export function setCustomApiBaseUrl(url: string): void {
   try {
     const normalized = normalizeBaseUrl(url);

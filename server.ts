@@ -282,6 +282,12 @@ async function startServer() {
     }
   });
 
+  app.use('/api', (req: Request, res: Response) => {
+    res.status(404).json({
+      error: `Endpoint /api${req.path} is hosted on the dedicated Cloud Run Auth Backend. Deploy backend/ and configure VITE_AUTH_API_BASE_URL (or Auth Backend URL in Company Settings).`,
+    });
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {

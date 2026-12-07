@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { hasConfiguredAuthApiBaseUrl } from '../lib/apiClient';
 import {
   collection,
   doc,
@@ -71,6 +72,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
   const [viewMode, setViewMode] = useState<'directory' | 'history'>('directory');
   const [creationLogs, setCreationLogs] = useState<EmployeeCreationLog[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
+  const [historyError, setHistoryError] = useState('');
 
   const [showModal, setShowModal] = useState(false);
   const [editingEmp, setEditingEmp] = useState<Employee | null>(null);
@@ -130,6 +132,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
   const loadCreationHistory = async () => {
     if (!isSuperAdmin) return;
     setLoadingLogs(true);
+    setHistoryError('');
     try {
       const snap = await getDocs(
         query(
@@ -141,16 +144,31 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
       setCreationLogs(
         snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EmployeeCreationLog, 'id'>) }))
       );
-    } catch {
-      try {
-        const fbUser = auth.currentUser;
-        if (fbUser) {
-          const token = await fbUser.getIdToken();
-          const res = await adminGetEmployeeCreationLogs(token);
-          setCreationLogs(res.logs || []);
+    } catch (firestoreErr: any) {
+      if (hasConfiguredAuthApiBaseUrl()) {
+        try {
+          const fbUser = auth.currentUser;
+          if (fbUser) {
+            const token = await fbUser.getIdToken();
+            const res = await adminGetEmployeeCreationLogs(token);
+            setCreationLogs(res.logs || []);
+            return;
+          }
+        } catch (backendErr: any) {
+          setHistoryError(
+            backendErr?.message ||
+              'Could not load employee creation history from the Cloud Run Auth Backend.'
+          );
+          return;
         }
-      } catch (err) {
-        console.error('Could not load employee creation history:', err);
+      }
+      const msg = String(firestoreErr?.message || '');
+      if (msg.toLowerCase().includes('permission')) {
+        setHistoryError(
+          'Creation history is not readable yet because updated Firestore rules or the Cloud Run Auth Backend have not been deployed.'
+        );
+      } else {
+        setHistoryError(msg || 'Could not load employee ID creation history.');
       }
     } finally {
       setLoadingLogs(false);
@@ -777,7 +795,11 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
               {loadingLogs ? 'Refreshing...' : 'Refresh'}
             </button>
           </div>
-          {creationLogs.length === 0 ? (
+          {historyError ? (
+            <div className="p-6 text-xs text-amber-800 bg-amber-50 border-b border-amber-200">
+              {historyError}
+            </div>
+          ) : creationLogs.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-500">
               {loadingLogs
                 ? 'Loading employee ID assignment history...'

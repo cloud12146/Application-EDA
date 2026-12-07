@@ -57,7 +57,12 @@ export interface ResetPasswordApiResponse {
 async function parseJsonOrThrow<T>(res: Response): Promise<T> {
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
-    if (res.status === 404 || res.status >= 500) {
+    if (
+      res.status === 404 ||
+      res.status >= 500 ||
+      contentType.includes('text/html') ||
+      res.status === 200
+    ) {
       throw new Error(
         'Dedicated Cloud Run Auth Backend is not reachable. Configure VITE_AUTH_API_BASE_URL (or set the Auth Backend URL in Company Settings) after deploying backend/ to Cloud Run.'
       );
