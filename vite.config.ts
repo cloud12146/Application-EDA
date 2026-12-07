@@ -102,10 +102,49 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: process.env.DISABLE_HMR !== 'true',
+          enabled: false,
           type: 'module',
         },
       }),
+      {
+        name: 'disable-hmr-websocket-when-off',
+        apply: 'serve',
+        enforce: 'post',
+        transform(code: string, id: string) {
+          if (process.env.ENABLE_HMR === 'true') {
+            return null;
+          }
+          const normalized = id.replace(/\\/g, '/');
+          if (
+            (normalized.endsWith('/@vite/client') ||
+              normalized.endsWith('vite/dist/client/client.mjs')) &&
+            code.includes('transport.connect(createHMRHandler(handleMessage))')
+          ) {
+            const transformed = code
+              .replace(
+                'const hmrClient = new HMRClient(',
+                'const __noopHmrTransport = { connect: async () => {}, disconnect: async () => {}, send: async () => {}, invoke: async () => undefined };\nconst hmrClient = new HMRClient('
+              )
+              .replace(
+                '}, transport, async function importUpdatedModule',
+                '}, __noopHmrTransport, async function importUpdatedModule'
+              )
+              .replace(
+                'transport.connect(createHMRHandler(handleMessage));',
+                '/* HMR disabled: WebSocket connection skipped */'
+              )
+              .replace(
+                'setupForwardConsoleHandler(transport, forwardConsole);',
+                'setupForwardConsoleHandler(__noopHmrTransport, forwardConsole);'
+              );
+            return {
+              code: transformed,
+              map: null,
+            };
+          }
+          return null;
+        },
+      },
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -128,8 +167,9 @@ export default defineConfig(() => {
       },
     },
     server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      hmr: process.env.ENABLE_HMR === 'true' ? {} : false,
+      ws: process.env.ENABLE_HMR === 'true' ? {} : false,
+      watch: process.env.ENABLE_HMR === 'true' ? {} : null,
     },
   };
 });
