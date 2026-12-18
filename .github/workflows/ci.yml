@@ -9,6 +9,7 @@ on:
       - main
       - audit/production-hardening
       - audit/ci-failure-fixes
+      - audit/production-security-hardening
 
 permissions:
   contents: read
