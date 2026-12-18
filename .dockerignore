@@ -1,0 +1,11 @@
+.git
+.github
+node_modules
+dist
+android
+backend
+.env
+.env.*
+!.env.example
+npm-debug.log*
+*.log
