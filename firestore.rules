@@ -909,12 +909,24 @@ service cloud.firestore {
           get(/databases/$(database)/documents/tasks/$(existing().taskId)).data.assignedToUid == request.auth.uid
         );
       allow list: if isActiveUser()
-        && (isManagerOrAdmin() || resource.data.authorUid == request.auth.uid);
+        && (
+          isManagerOrAdmin()
+          || resource.data.authorUid == request.auth.uid
+          || (
+            'taskId' in resource.data
+            && exists(/databases/$(database)/documents/tasks/$(resource.data.taskId))
+            && get(/databases/$(database)/documents/tasks/$(resource.data.taskId)).data.assignedToUid == request.auth.uid
+          )
+        );
       allow create: if isValidId(updateId) && isActiveUser()
         && isValidTaskUpdate(incoming())
         && incoming().authorUid == request.auth.uid
         && incoming().createdAt == request.time
-        && exists(/databases/$(database)/documents/tasks/$(incoming().taskId));
+        && exists(/databases/$(database)/documents/tasks/$(incoming().taskId))
+        && (
+          isManagerOrAdmin()
+          || get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.assignedToUid == request.auth.uid
+        );
       allow update, delete: if isValidId(updateId) && isAdmin();
     }
 
