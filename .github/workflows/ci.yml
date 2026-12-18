@@ -102,5 +102,8 @@ jobs:
       - name: Install Firebase CLI in isolated global location
         run: npm install --global firebase-tools
 
-      - name: Boot Firestore emulator & verify rules compile
-        run: firebase emulators:exec --only firestore --project ethereal-anthem-x53bd "echo Firestore rules loaded and verified in emulator"
+      - name: Install Firestore rules test harness
+        run: npm install --no-save --legacy-peer-deps @firebase/rules-unit-testing
+
+      - name: Run Firestore authorization regression tests in emulator
+        run: firebase emulators:exec --only firestore --project demo-glacetor-bms-rules "node --test tests/firestore.rules.test.mjs"
