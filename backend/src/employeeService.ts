@@ -5,6 +5,7 @@ import {
   extractCompanyInitials,
   formatPermanentEmployeeCode,
   generateCompanyUsername,
+  generateSuperAdminUsername,
   normalizeCompanyUsername,
   parseGrSequenceNumber,
   usernameToDocKey,
@@ -299,6 +300,29 @@ export interface LoginResult {
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60 * 1000;
+const SUPER_ADMIN_EXECUTIVE_CODE = 'GLC-001';
+
+interface ReservedInitialSlot {
+  sequenceNumber: number;
+  normalizedFullName: string;
+  employeeCode: string;
+  username: string;
+}
+
+const RESERVED_INITIAL_SLOTS: readonly ReservedInitialSlot[] = [
+  {
+    sequenceNumber: 1,
+    normalizedFullName: 'manish sharma',
+    employeeCode: 'GR-MS-001',
+    username: 'MANISH@GR001',
+  },
+  {
+    sequenceNumber: 2,
+    normalizedFullName: 'deepak kushwah',
+    employeeCode: 'GR-DK-002',
+    username: 'DEEPAK@GR002',
+  },
+];
 
 function timingSafeEqualsStrings(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');
@@ -325,10 +349,13 @@ export class EmployeeService {
   /**
    * Returns whether initial first-time Super Admin bootstrap is still available.
    * Returns false once settings/company OR any Super Admin exists in admins/users.
+   * setupSecretRequired is always true; bootstrapConfigured indicates whether
+   * BOOTSTRAP_SETUP_SECRET is present on the server (fail-closed when false).
    */
   async getBootstrapStatus(): Promise<{
     needsBootstrap: boolean;
     setupSecretRequired: boolean;
+    bootstrapConfigured: boolean;
   }> {
     const [settingsDoc, admins, users] = await Promise.all([
       this.store.getDoc('settings', 'company'),
@@ -342,20 +369,29 @@ export class EmployeeService {
 
     return {
       needsBootstrap: !settingsDoc && !hasSuperAdmin,
-      setupSecretRequired: Boolean(this.bootstrapSetupSecret),
+      setupSecretRequired: true,
+      bootstrapConfigured: Boolean(this.bootstrapSetupSecret),
     };
   }
 
   /**
    * Atomic, one-time initial Super Admin bootstrap.
-   * Permanently locks immediately once settings/company or any Super Admin record exists.
+   * Fails closed if BOOTSTRAP_SETUP_SECRET is not configured.
+   * Assigns executive code GLC-001 and @GR000 username so GR-MS-001 & GR-DK-002
+   * reserved sequences remain untouched. Permanently locks after first completion.
    */
   async bootstrapSuperAdmin(input: BootstrapSuperAdminInput): Promise<LoginResult> {
-    if (this.bootstrapSetupSecret) {
-      const provided = (input.setupSecret || '').trim();
-      if (!provided || !timingSafeEqualsStrings(provided, this.bootstrapSetupSecret)) {
-        throw new HttpError(403, 'Invalid or missing Super Admin bootstrap setup secret.');
-      }
+    if (!this.bootstrapSetupSecret) {
+      throw new HttpError(
+        503,
+        'Super Admin bootstrap is disabled until BOOTSTRAP_SETUP_SECRET is configured on the backend server.',
+        'BOOTSTRAP_SECRET_NOT_CONFIGURED'
+      );
+    }
+
+    const provided = (input.setupSecret || '').trim();
+    if (!provided || !timingSafeEqualsStrings(provided, this.bootstrapSetupSecret)) {
+      throw new HttpError(403, 'Invalid or missing Super Admin bootstrap setup secret.');
     }
 
     const fullName = (input.fullName || '').trim();
@@ -377,21 +413,27 @@ export class EmployeeService {
       );
     }
 
-    const seqStatus = await this.getSequenceStatus();
-    const provisionalSequence = seqStatus.nextSequence;
     const rawUsername =
       input.username && input.username.trim() && input.username.trim().toUpperCase() !== 'AUTO'
         ? input.username
-        : generateCompanyUsername(fullName, provisionalSequence);
+        : generateSuperAdminUsername(fullName);
 
     const { displayUsername, normalizedKey } = normalizeCompanyUsername(rawUsername);
+    if (/@GR00[12]$/i.test(displayUsername)) {
+      throw new HttpError(
+        400,
+        'Super Admin bootstrap cannot consume reserved employee sequence suffixes (@GR001 or @GR002). Use @GR000 (for example ADMIN@GR000).',
+        'RESERVED_SEQUENCE_CONFLICT'
+      );
+    }
+
     const usernameKey = usernameToDocKey(normalizedKey);
     const internalEmail = usernameToInternalEmail(normalizedKey);
-    const initials = extractCompanyInitials(fullName);
 
     await this.assertNoConflicts({
       displayUsername,
       normalizedUsername: normalizedKey,
+      expectedEmployeeCode: SUPER_ADMIN_EXECUTIVE_CODE,
     });
 
     const { passwordHash, passwordSalt, hashAlgorithm } = hashPasswordScrypt(input.password);
@@ -441,9 +483,20 @@ export class EmployeeService {
           throw new HttpError(409, `Conflict: Username "${displayUsername}" is already reserved.`);
         }
 
+        const existingExecCode = employees.find(
+          (e) =>
+            typeof e.data.employeeCode === 'string' &&
+            e.data.employeeCode.trim().toUpperCase() === SUPER_ADMIN_EXECUTIVE_CODE
+        );
+        if (existingExecCode) {
+          throw new HttpError(
+            409,
+            `Conflict: Executive Employee ID "${SUPER_ADMIN_EXECUTIVE_CODE}" is already assigned.`
+          );
+        }
+
         const highestAssigned = this.computeHighestGrSequence(counterDoc, employees, logs);
-        const nextSequence = highestAssigned + 1;
-        const employeeCode = formatPermanentEmployeeCode(initials, nextSequence);
+        const employeeCode = SUPER_ADMIN_EXECUTIVE_CODE;
         const nowTs = this.store.serverTimestamp();
         const today = new Date().toISOString().slice(0, 10);
 
@@ -470,13 +523,16 @@ export class EmployeeService {
           grantedBy: 'first-admin-bootstrap',
         });
 
-        tx.set('counters', 'employees', {
-          highestAssigned: nextSequence,
-          nextSequence: nextSequence + 1,
-          initializedFromExisting: true,
-          updatedByUid: uid,
-          updatedAt: nowTs,
-        });
+        // Preserve any existing GR employee counter without consuming 001/002
+        if (!counterDoc) {
+          tx.set('counters', 'employees', {
+            highestAssigned,
+            nextSequence: highestAssigned + 1,
+            initializedFromExisting: true,
+            updatedByUid: uid,
+            updatedAt: nowTs,
+          });
+        }
 
         tx.set('usernames', usernameKey, {
           uid,
@@ -553,7 +609,7 @@ export class EmployeeService {
           employeeId,
           uid,
           employeeCode,
-          sequenceNumber: nextSequence,
+          sequenceNumber: 0,
           username: displayUsername,
           fullName,
           role: 'Super Admin',
@@ -698,6 +754,93 @@ export class EmployeeService {
     return highest;
   }
 
+  private isReservedSlotConsumed(
+    slot: ReservedInitialSlot,
+    employees: Array<{ id: string; data: Record<string, any> }>,
+    creationLogs: Array<{ id: string; data: Record<string, any> }>
+  ): boolean {
+    const matchRecord = (data: Record<string, any>): boolean => {
+      const code = typeof data.employeeCode === 'string' ? data.employeeCode.trim().toUpperCase() : '';
+      const uname = typeof data.username === 'string' ? data.username.trim().toUpperCase() : '';
+      const seq =
+        parseGrSequenceNumber(data.employeeCode) ??
+        (typeof data.sequenceNumber === 'number' ? data.sequenceNumber : null);
+      return (
+        code === slot.employeeCode ||
+        uname === slot.username ||
+        seq === slot.sequenceNumber
+      );
+    };
+    return employees.some((e) => matchRecord(e.data)) || creationLogs.some((l) => matchRecord(l.data));
+  }
+
+  private resolveSequenceForEmployeeInput(params: {
+    fullName: string;
+    explicitRawUsername: string;
+    expectedEmployeeCode?: string;
+    counterDoc: Record<string, any> | null;
+    employees: Array<{ id: string; data: Record<string, any> }>;
+    creationLogs: Array<{ id: string; data: Record<string, any> }>;
+  }): {
+    targetSequence: number;
+    highestAssignedAfter: number;
+    matchedReservedSlot: ReservedInitialSlot | null;
+  } {
+    const normalizedName = params.fullName.trim().toLowerCase().replace(/\s+/g, ' ');
+    const explicitUpperUser = params.explicitRawUsername.trim().toUpperCase();
+    const expectedUpperCode = (params.expectedEmployeeCode || '').trim().toUpperCase();
+
+    // Check if incoming request corresponds to an unconsumed reserved initial slot (GR-MS-001 or GR-DK-002)
+    const matchedSlot =
+      RESERVED_INITIAL_SLOTS.find((slot) => {
+        if (this.isReservedSlotConsumed(slot, params.employees, params.creationLogs)) {
+          return false;
+        }
+        if (expectedUpperCode && expectedUpperCode === slot.employeeCode) return true;
+        if (explicitUpperUser && explicitUpperUser === slot.username) return true;
+        if (
+          !expectedUpperCode &&
+          (!explicitUpperUser || explicitUpperUser === 'AUTO') &&
+          normalizedName === slot.normalizedFullName
+        ) {
+          return true;
+        }
+        return false;
+      }) || null;
+
+    const currentHighest = this.computeHighestGrSequence(
+      params.counterDoc,
+      params.employees,
+      params.creationLogs
+    );
+
+    if (matchedSlot) {
+      return {
+        targetSequence: matchedSlot.sequenceNumber,
+        highestAssignedAfter: Math.max(currentHighest, matchedSlot.sequenceNumber),
+        matchedReservedSlot: matchedSlot,
+      };
+    }
+
+    // For all other employees, skip any unconsumed reserved slots (001 / 002) so they cannot be stolen
+    const unconsumedReservedNumbers = new Set(
+      RESERVED_INITIAL_SLOTS.filter(
+        (slot) => !this.isReservedSlotConsumed(slot, params.employees, params.creationLogs)
+      ).map((slot) => slot.sequenceNumber)
+    );
+
+    let nextSeq = currentHighest + 1;
+    while (unconsumedReservedNumbers.has(nextSeq)) {
+      nextSeq += 1;
+    }
+
+    return {
+      targetSequence: nextSeq,
+      highestAssignedAfter: Math.max(currentHighest, nextSeq),
+      matchedReservedSlot: null,
+    };
+  }
+
   /**
    * Checks for conflicts before allocating an Auth account or writing to Firestore.
    * Never overwrites existing accounts or IDs.
@@ -834,14 +977,43 @@ export class EmployeeService {
       let rawUsernameToUse = explicitRawUsername;
 
       if (isAutoUsername) {
-        const seqStatus = await this.getSequenceStatus();
-        targetSequenceHint = seqStatus.nextSequence;
-        rawUsernameToUse = generateCompanyUsername(fullName, targetSequenceHint);
+        const [counterDoc, employees, logs] = await Promise.all([
+          this.store.getDoc('counters', 'employees'),
+          this.store.listCollection('employees'),
+          this.store.listCollection('employeeCreationLogs'),
+        ]);
+        const resolved = this.resolveSequenceForEmployeeInput({
+          fullName,
+          explicitRawUsername,
+          expectedEmployeeCode: input.expectedEmployeeCode,
+          counterDoc,
+          employees,
+          creationLogs: logs,
+        });
+        targetSequenceHint = resolved.targetSequence;
+        rawUsernameToUse = resolved.matchedReservedSlot
+          ? resolved.matchedReservedSlot.username
+          : generateCompanyUsername(fullName, targetSequenceHint);
       }
 
       const { displayUsername, normalizedKey } = normalizeCompanyUsername(rawUsernameToUse);
       const usernameKey = usernameToDocKey(normalizedKey);
       const internalEmail = usernameToInternalEmail(normalizedKey);
+
+      // Guard reserved @GR001 / @GR002 usernames if explicitly supplied for another employee
+      const explicitReservedOwner = RESERVED_INITIAL_SLOTS.find(
+        (slot) => slot.username === displayUsername
+      );
+      if (explicitReservedOwner) {
+        const normalizedIncomingName = fullName.trim().toLowerCase().replace(/\s+/g, ' ');
+        if (normalizedIncomingName !== explicitReservedOwner.normalizedFullName) {
+          throw new HttpError(
+            409,
+            `Username "${displayUsername}" is reserved for ${explicitReservedOwner.employeeCode}.`,
+            'RESERVED_USERNAME_CONFLICT'
+          );
+        }
+      }
 
       try {
         await this.assertNoConflicts({
@@ -856,7 +1028,8 @@ export class EmployeeService {
           conflictErr instanceof HttpError &&
           conflictErr.status === 409 &&
           conflictErr.code !== 'EMPLOYEE_ID_CONFLICT' &&
-          conflictErr.code !== 'EMPLOYEE_ID_HISTORY_CONFLICT'
+          conflictErr.code !== 'EMPLOYEE_ID_HISTORY_CONFLICT' &&
+          conflictErr.code !== 'RESERVED_USERNAME_CONFLICT'
         ) {
           continue;
         }
@@ -903,8 +1076,16 @@ export class EmployeeService {
             );
           }
 
-          const highestAssigned = this.computeHighestGrSequence(counterDoc, employees, creationLogs);
-          const nextSequence = highestAssigned + 1;
+          const resolved = this.resolveSequenceForEmployeeInput({
+            fullName,
+            explicitRawUsername,
+            expectedEmployeeCode: input.expectedEmployeeCode,
+            counterDoc,
+            employees,
+            creationLogs,
+          });
+          const nextSequence = resolved.targetSequence;
+          const highestAssignedAfter = resolved.highestAssignedAfter;
 
           if (isAutoUsername && targetSequenceHint !== null && nextSequence !== targetSequenceHint) {
             throw new HttpError(
@@ -922,7 +1103,7 @@ export class EmployeeService {
           ) {
             throw new HttpError(
               409,
-              `Sequence mismatch: expected "${input.expectedEmployeeCode}", computed "${employeeCode}" (highest existing sequence is ${highestAssigned}).`,
+              `Sequence mismatch: expected "${input.expectedEmployeeCode}", computed "${employeeCode}" (highest existing sequence is ${highestAssignedAfter}).`,
               'SEQUENCE_MISMATCH'
             );
           }
@@ -936,12 +1117,24 @@ export class EmployeeService {
             throw new HttpError(409, `Duplicate employeeCode "${employeeCode}" detected.`);
           }
 
+          const duplicateLoggedCode = creationLogs.find(
+            (l) =>
+              typeof l.data.employeeCode === 'string' &&
+              l.data.employeeCode.trim().toUpperCase() === employeeCode
+          );
+          if (duplicateLoggedCode) {
+            throw new HttpError(
+              409,
+              `Permanent Employee ID "${employeeCode}" already exists in creation history and cannot be reused.`
+            );
+          }
+
           const nowTs = this.store.serverTimestamp();
           const today = new Date().toISOString().slice(0, 10);
 
           tx.set('counters', 'employees', {
-            highestAssigned: nextSequence,
-            nextSequence: nextSequence + 1,
+            highestAssigned: highestAssignedAfter,
+            nextSequence: highestAssignedAfter + 1,
             initializedFromExisting: true,
             updatedByUid: actor.uid,
             updatedAt: nowTs,
@@ -1544,7 +1737,14 @@ export class EmployeeService {
       this.store.listCollection('employeeCreationLogs'),
     ]);
     const highestAssigned = this.computeHighestGrSequence(counterDoc, employees, logs);
-    const nextSequence = highestAssigned + 1;
+    const resolved = this.resolveSequenceForEmployeeInput({
+      fullName: '',
+      explicitRawUsername: 'AUTO',
+      counterDoc,
+      employees,
+      creationLogs: logs,
+    });
+    const nextSequence = resolved.targetSequence;
     return {
       highestAssigned,
       nextSequence,

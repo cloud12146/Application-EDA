@@ -58440,7 +58440,7 @@ function f(t = !1) {
 	typeof window > "u" || (window.CapacitorUtils = window.CapacitorUtils || {}, window.Capacitor !== void 0 && !t ? s$1(window) : window.cordova !== void 0 && u(window));
 }
 // node_modules/@capacitor/geolocation/dist/esm/index.js
-var Geolocation = registerPlugin("Geolocation", { web: () => __vitePreload(() => import("./web-DMVtGu_Z.js").then((m) => new m.GeolocationWeb()), []) });
+var Geolocation = registerPlugin("Geolocation", { web: () => __vitePreload(() => import("./web-qNOOO053.js").then((m) => new m.GeolocationWeb()), []) });
 f();
 // src/lib/nativeGeolocation.ts
 function toUnifiedPosition(pos) {
@@ -59253,7 +59253,7 @@ var OfflineIndicator = () => {
 	});
 };
 // src/components/AuthPortal.tsx
-var AuthPortal = ({ firebaseUser, currentUser, needsFirstAdminSetup, bootstrapSetupSecretRequired = false, accountDeactivated, unauthorizedAccount = false, forcePasswordChange = false, biometricLocked = false, onBootstrapComplete, onPasswordChangeComplete, onBiometricUnlock }) => {
+var AuthPortal = ({ firebaseUser, currentUser, needsFirstAdminSetup, bootstrapSetupSecretRequired = true, bootstrapConfigured = true, accountDeactivated, unauthorizedAccount = false, forcePasswordChange = false, biometricLocked = false, onBootstrapComplete, onPasswordChangeComplete, onBiometricUnlock }) => {
 	const [username, setUsername] = (0, import_react.useState)("");
 	const [password, setPassword] = (0, import_react.useState)("");
 	const [currentTempPassword, setCurrentTempPassword] = (0, import_react.useState)("");
@@ -59423,8 +59423,12 @@ var AuthPortal = ({ firebaseUser, currentUser, needsFirstAdminSetup, bootstrapSe
 			setErrorMsg("Password and confirmation do not match.");
 			return;
 		}
-		if (bootstrapSetupSecretRequired && !setupSecret.trim()) {
-			setErrorMsg("Provisioning setup secret is required by backend configuration.");
+		if (!bootstrapConfigured) {
+			setErrorMsg("Super Admin bootstrap is disabled on the backend because BOOTSTRAP_SETUP_SECRET is not configured.");
+			return;
+		}
+		if (!setupSecret.trim()) {
+			setErrorMsg("Bootstrap setup secret is required to initialize the Super Admin account.");
 			return;
 		}
 		setLoading(true);
@@ -59436,7 +59440,7 @@ var AuthPortal = ({ firebaseUser, currentUser, needsFirstAdminSetup, bootstrapSe
 				officeLat: Number(officeLat) || 19.076,
 				officeLng: Number(officeLng) || 72.8777,
 				officeRadiusM: Math.max(50, Number(officeRadius) || 500),
-				...setupSecret.trim() ? { setupSecret: setupSecret.trim() } : {}
+				setupSecret: setupSecret.trim()
 			})).customToken);
 			setAdminPassword("");
 			setAdminConfirmPassword("");
@@ -59469,18 +59473,39 @@ var AuthPortal = ({ firebaseUser, currentUser, needsFirstAdminSetup, bootstrapSe
 				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs leading-relaxed mb-5",
 					children: [
-						"No Super Admin account exists yet. Create the first executive Super Admin credentials below. This provisions ",
+						"No Super Admin account exists yet. Create the first executive Super Admin credentials below. This provisions executive ID ",
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
 							className: "font-semibold",
-							children: "GR-XX-001"
+							children: "GLC-001"
 						}),
 						" with a ",
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
 							className: "font-semibold",
-							children: "NAME@GR001"
+							children: "NAME@GR000"
 						}),
-						" login username on the backend and permanently locks bootstrap."
+						" login username on the backend and permanently locks bootstrap while preserving ",
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+							className: "font-semibold",
+							children: "GR-MS-001"
+						}),
+						" and ",
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+							className: "font-semibold",
+							children: "GR-DK-002"
+						}),
+						"."
 					]
+				}),
+				!bootstrapConfigured && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleAlert, { className: "w-4 h-4 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+						"Backend bootstrap is locked (fail-closed): set ",
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", {
+							className: "font-mono font-semibold",
+							children: "BOOTSTRAP_SETUP_SECRET"
+						}),
+						" on the Cloud Run Auth Backend before initializing Super Admin."
+					] })]
 				}),
 				errorMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs flex items-start gap-2",
@@ -59503,13 +59528,13 @@ var AuthPortal = ({ firebaseUser, currentUser, needsFirstAdminSetup, bootstrapSe
 						})] }),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 							className: "block text-xs font-medium text-slate-700 mb-1",
-							children: "Company Username (Optional — Blank auto-assigns NAME@GR001)"
+							children: "Company Username (Optional — Blank auto-assigns NAME@GR000)"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 							type: "text",
 							autoCapitalize: "characters",
 							value: adminUsername,
 							onChange: (e) => setAdminUsername(e.target.value.toUpperCase()),
-							placeholder: "AUTO (e.g. RAJESH@GR001)",
+							placeholder: "AUTO (e.g. RAJESH@GR000)",
 							className: "w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2744]"
 						})] }),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -59536,9 +59561,9 @@ var AuthPortal = ({ firebaseUser, currentUser, needsFirstAdminSetup, bootstrapSe
 								className: "w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2744]"
 							})] })]
 						}),
-						bootstrapSetupSecretRequired && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 							className: "block text-xs font-medium text-slate-700 mb-1",
-							children: "Bootstrap Setup Secret"
+							children: "Bootstrap Setup Secret (Required)"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 							type: "password",
 							required: true,
@@ -59587,7 +59612,7 @@ var AuthPortal = ({ firebaseUser, currentUser, needsFirstAdminSetup, bootstrapSe
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "submit",
-							disabled: loading,
+							disabled: loading || !bootstrapConfigured,
 							className: "w-full py-3 text-sm font-semibold text-white bg-[#0F2744] hover:bg-[#16355C] rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-60",
 							children: [loading ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BrandLoader, {
 								inline: true,
@@ -128552,21 +128577,35 @@ var SettingsModule = ({ currentUser, settings, biometricCredentials = [], onLock
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "flex items-center gap-2 text-sm font-semibold text-slate-900",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Globe, { className: "w-4 h-4 text-[#0F2744]" }), "Firebase Hosting & Standalone PWA Deployment"]
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Globe, { className: "w-4 h-4 text-[#0F2744]" }), "Firebase Rules & Production Domain Deployment"]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
-						"This application runs independently from your main company website and deploys directly to a free HTTPS Firebase-provided URL (",
+						"Firebase CLI configuration (",
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", {
 							className: "font-mono",
-							children: "https://<project-id>.web.app"
+							children: "firebase.json"
 						}),
-						") without purchasing a custom domain:"
+						" & ",
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", {
+							className: "font-mono",
+							children: ".firebaserc"
+						}),
+						") is preconfigured for project ",
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", {
+							className: "font-mono",
+							children: "ethereal-anthem-x53bd"
+						}),
+						" and CORS allows ",
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("code", {
+							className: "font-mono",
+							children: "https://app.glacetorremedies.co.in"
+						}),
+						":"
 					] }),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("pre", {
 						className: "bg-slate-900 text-slate-100 p-3 rounded-lg font-mono text-[11px] overflow-x-auto",
 						children: `npm run build
-npx firebase init hosting   # public dir: dist, single-page app rewrite: Yes
-npx firebase deploy --only hosting,firestore:rules`
+npx firebase deploy --only firestore:rules`
 					})
 				]
 			})
@@ -134747,7 +134786,8 @@ function WorkspaceApp() {
 	const [firebaseUser, setFirebaseUser] = (0, import_react.useState)(null);
 	const [currentUser, setCurrentUser] = (0, import_react.useState)(null);
 	const [needsFirstAdminSetup, setNeedsFirstAdminSetup] = (0, import_react.useState)(false);
-	const [bootstrapSetupSecretRequired, setBootstrapSetupSecretRequired] = (0, import_react.useState)(false);
+	const [bootstrapSetupSecretRequired, setBootstrapSetupSecretRequired] = (0, import_react.useState)(true);
+	const [bootstrapConfigured, setBootstrapConfigured] = (0, import_react.useState)(true);
 	const [unauthorizedAccount, setUnauthorizedAccount] = (0, import_react.useState)(false);
 	const [settings, setSettings] = (0, import_react.useState)(null);
 	const [activeTab, setActiveTab] = (0, import_react.useState)("dashboard");
@@ -134839,10 +134879,12 @@ function WorkspaceApp() {
 				try {
 					const boot = await getBootstrapStatus();
 					setNeedsFirstAdminSetup(Boolean(boot.needsBootstrap));
-					setBootstrapSetupSecretRequired(Boolean(boot.setupSecretRequired));
+					setBootstrapSetupSecretRequired(Boolean(boot.setupSecretRequired ?? true));
+					setBootstrapConfigured(boot.bootstrapConfigured !== false);
 				} catch {
 					setNeedsFirstAdminSetup(false);
-					setBootstrapSetupSecretRequired(false);
+					setBootstrapSetupSecretRequired(true);
+					setBootstrapConfigured(true);
 				}
 				setAuthReady(true);
 				return;
@@ -135318,6 +135360,7 @@ function WorkspaceApp() {
 		currentUser,
 		needsFirstAdminSetup,
 		bootstrapSetupSecretRequired,
+		bootstrapConfigured,
 		accountDeactivated: Boolean(currentUser && !currentUser.isActive),
 		unauthorizedAccount,
 		forcePasswordChange: Boolean(currentUser && currentUser.mustChangePassword === true),

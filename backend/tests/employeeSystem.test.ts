@@ -269,7 +269,35 @@ test('scrypt hashing, constant-time verification, and password strength enforcem
   assert.notEqual(validateStrongPassword('weak'), null);
 });
 
-test('First-time atomic Super Admin bootstrap initializes GR-XX-001 and permanently locks duplicate bootstrap', async () => {
+test('Mandatory BOOTSTRAP_SETUP_SECRET fails closed when missing/wrong and allows one-time GLC-001/@GR000 bootstrap', async () => {
+  // 1. Server configured WITHOUT BOOTSTRAP_SETUP_SECRET must fail closed (503)
+  const previousEnvSecret = process.env.BOOTSTRAP_SETUP_SECRET;
+  delete process.env.BOOTSTRAP_SETUP_SECRET;
+  try {
+    const unconfigured = createTestHarness({ emptyState: true });
+    const unconfiguredStatus = await unconfigured.service.getBootstrapStatus();
+    assert.equal(unconfiguredStatus.needsBootstrap, true);
+    assert.equal(unconfiguredStatus.setupSecretRequired, true);
+    assert.equal(unconfiguredStatus.bootstrapConfigured, false);
+
+    await assert.rejects(
+      () =>
+        unconfigured.service.bootstrapSuperAdmin({
+          fullName: 'Vikram Patel',
+          password: 'SuperAdmin@2026!',
+        }),
+      (err: any) =>
+        err instanceof HttpError &&
+        err.status === 503 &&
+        err.code === 'BOOTSTRAP_SECRET_NOT_CONFIGURED'
+    );
+  } finally {
+    if (previousEnvSecret !== undefined) {
+      process.env.BOOTSTRAP_SETUP_SECRET = previousEnvSecret;
+    }
+  }
+
+  // 2. Server configured WITH BOOTSTRAP_SETUP_SECRET enforces secret & preserves 001/002
   const { service, collections } = createTestHarness({
     emptyState: true,
     bootstrapSetupSecret: 'SecretBoot#2026',
@@ -278,6 +306,17 @@ test('First-time atomic Super Admin bootstrap initializes GR-XX-001 and permanen
   const before = await service.getBootstrapStatus();
   assert.equal(before.needsBootstrap, true);
   assert.equal(before.setupSecretRequired, true);
+  assert.equal(before.bootstrapConfigured, true);
+
+  // Missing client setup secret -> 403
+  await assert.rejects(
+    () =>
+      service.bootstrapSuperAdmin({
+        fullName: 'Vikram Patel',
+        password: 'SuperAdmin@2026!',
+      }),
+    (err: any) => err instanceof HttpError && err.status === 403
+  );
 
   // Wrong setup secret -> 403
   await assert.rejects(
@@ -290,24 +329,39 @@ test('First-time atomic Super Admin bootstrap initializes GR-XX-001 and permanen
     (err: any) => err instanceof HttpError && err.status === 403
   );
 
-  // Valid bootstrap -> creates GR-VP-001 & VIKRAM@GR001 and returns custom token
+  // Explicit @GR001 / @GR002 username on bootstrap must be rejected -> 400
+  await assert.rejects(
+    () =>
+      service.bootstrapSuperAdmin({
+        fullName: 'Vikram Patel',
+        username: 'VIKRAM@GR001',
+        password: 'SuperAdmin@2026!',
+        setupSecret: 'SecretBoot#2026',
+      }),
+    (err: any) =>
+      err instanceof HttpError && err.status === 400 && err.code === 'RESERVED_SEQUENCE_CONFLICT'
+  );
+
+  // Valid bootstrap -> creates GLC-001 & VIKRAM@GR000 without consuming 001/002
   const bootstrapped = await service.bootstrapSuperAdmin({
     fullName: 'Vikram Patel',
     password: 'SuperAdmin@2026!',
     setupSecret: 'SecretBoot#2026',
   });
-  assert.equal(bootstrapped.user.employeeCode, 'GR-VP-001');
-  assert.equal(bootstrapped.user.username, 'VIKRAM@GR001');
+  assert.equal(bootstrapped.user.employeeCode, 'GLC-001');
+  assert.equal(bootstrapped.user.username, 'VIKRAM@GR000');
   assert.equal(bootstrapped.user.role, 'Super Admin');
   assert.equal(bootstrapped.mustChangePassword, false);
   assert.ok(collections.get('settings')?.get('company'));
   assert.equal(collections.get('admins')?.get(bootstrapped.user.uid)?.role, 'Super Admin');
+  assert.equal(collections.get('counters')?.get('employees')?.highestAssigned, 0);
+  assert.equal(collections.get('counters')?.get('employees')?.nextSequence, 1);
 
   // Bootstrap status must now be permanently locked
   const after = await service.getBootstrapStatus();
   assert.equal(after.needsBootstrap, false);
 
-  // Second bootstrap attempt -> 409 Conflict
+  // Already-used secret attempt -> 409 Conflict
   await assert.rejects(
     () =>
       service.bootstrapSuperAdmin({
@@ -432,6 +486,96 @@ test('Auto NAME@GRNNN generation, all 8 production roles, global sequence, and n
   assert.equal(fifteenth.username, 'PRIYA@GR015');
 });
 
+test('Reserved GR-MS-001 & GR-DK-002 slots remain protected even if another employee is created first or deleted', async () => {
+  const { service, collections } = createTestHarness({
+    emptyState: true,
+    bootstrapSetupSecret: 'SecretBoot#2026',
+  });
+
+  const boot = await service.bootstrapSuperAdmin({
+    fullName: 'Vikram Patel',
+    password: 'SuperAdmin@2026!',
+    setupSecret: 'SecretBoot#2026',
+  });
+  const actor = {
+    uid: boot.user.uid,
+    email: 'vikram@gr000.internal.glacetor.local',
+    username: boot.user.username,
+    displayName: boot.user.displayName,
+  };
+
+  // Creating an unrelated employee BEFORE Manish/Deepak must skip reserved 001 & 002 -> gets 003
+  const rohan = await service.createEmployeeAtomic(
+    {
+      fullName: 'Rohan Verma',
+      role: 'ZSM',
+    },
+    actor
+  );
+  assert.equal(rohan.employeeCode, 'GR-RV-003');
+  assert.equal(rohan.username, 'ROHAN@GR003');
+
+  // Trying to hijack MANISH@GR001 for another name must fail with 409
+  await assert.rejects(
+    () =>
+      service.createEmployeeAtomic(
+        {
+          fullName: 'Other Person',
+          username: 'MANISH@GR001',
+          role: 'ME',
+        },
+        actor
+      ),
+    (err: any) => err instanceof HttpError && err.status === 409
+  );
+
+  // Now creating Manish Sharma & Deepak Kushwah still assigns GR-MS-001 & GR-DK-002
+  const manish = await service.createEmployeeAtomic(
+    {
+      fullName: 'Manish Sharma',
+      role: 'ME',
+      department: 'Marketing',
+    },
+    actor
+  );
+  assert.equal(manish.employeeCode, 'GR-MS-001');
+  assert.equal(manish.username, 'MANISH@GR001');
+
+  const deepak = await service.createEmployeeAtomic(
+    {
+      fullName: 'Deepak Kushwah',
+      role: 'ME',
+      department: 'Marketing',
+    },
+    actor
+  );
+  assert.equal(deepak.employeeCode, 'GR-DK-002');
+  assert.equal(deepak.username, 'DEEPAK@GR002');
+
+  // Next hire continues safely from 004 without counter regression
+  const fourth = await service.createEmployeeAtomic(
+    {
+      fullName: 'Suresh Iyer',
+      role: 'RSM',
+    },
+    actor
+  );
+  assert.equal(fourth.employeeCode, 'GR-SI-004');
+  assert.equal(fourth.username, 'SURESH@GR004');
+
+  // Deleting Manish's employee doc must NEVER allow reusing GR-MS-001 / 001
+  collections.get('employees')?.delete(manish.employeeId);
+  const fifth = await service.createEmployeeAtomic(
+    {
+      fullName: 'Manish Sharma',
+      role: 'ME',
+    },
+    actor
+  );
+  assert.equal(fifth.employeeCode, 'GR-MS-005');
+  assert.equal(fifth.username, 'MANISH@GR005');
+});
+
 test('Failed creation rolls back Auth user and never consumes a sequence number', async () => {
   const { service, authUsers, superAdminUid } = createTestHarness({
     failTransactionOnName: 'Broken Transaction',
@@ -529,23 +673,83 @@ test('Username login, 5-attempt lockout, first-login forced password change, and
   );
 });
 
-test('HTTP Express endpoints enforce RBAC, bootstrap routes, and reject non-Super-Admin tokens', async () => {
-  const { service } = createTestHarness({ emptyState: true });
-  const app = createCloudRunApp(service);
+test('HTTP Express endpoints enforce bootstrap secret, reserved initial IDs, RBAC, and CORS allowlist', async () => {
+  const { service } = createTestHarness({
+    emptyState: true,
+    bootstrapSetupSecret: 'HttpBootSecret#2026',
+  });
+  const app = createCloudRunApp(service, {
+    allowedOrigins: ['https://custom-portal.glacetorremedies.co.in'],
+  });
   const server = app.listen(0);
   const addr = server.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
+    // 0. CORS preflight & actual request checks for allowed vs disallowed origins
+    const allowedOriginsToTest = [
+      'https://app.glacetorremedies.co.in',
+      'https://ethereal-anthem-x53bd.web.app',
+      'https://localhost',
+      'capacitor://localhost',
+      'http://localhost:3000',
+      'https://custom-portal.glacetorremedies.co.in',
+    ];
+
+    for (const origin of allowedOriginsToTest) {
+      const preflight = await fetch(`${baseUrl}/api/auth/bootstrap-super-admin`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: origin,
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'Content-Type, Authorization',
+        },
+      });
+      assert.equal(preflight.status, 204, `Expected 204 preflight for ${origin}`);
+      assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
+      assert.match(preflight.headers.get('vary') || '', /Origin/i);
+
+      const actual = await fetch(`${baseUrl}/api/health`, {
+        headers: { Origin: origin },
+      });
+      assert.equal(actual.status, 200, `Expected 200 actual request for ${origin}`);
+      assert.equal(actual.headers.get('access-control-allow-origin'), origin);
+    }
+
+    const disallowedOriginsToTest = [
+      'https://evil.example',
+      'https://attacker.run.app',
+      'http://app.glacetorremedies.co.in',
+    ];
+    for (const badOrigin of disallowedOriginsToTest) {
+      const badPreflight = await fetch(`${baseUrl}/api/auth/bootstrap-super-admin`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: badOrigin,
+          'Access-Control-Request-Method': 'POST',
+        },
+      });
+      assert.equal(badPreflight.status, 403, `Expected 403 preflight for ${badOrigin}`);
+      assert.equal(badPreflight.headers.get('access-control-allow-origin'), null);
+
+      const badActual = await fetch(`${baseUrl}/api/health`, {
+        headers: { Origin: badOrigin },
+      });
+      assert.equal(badActual.status, 403, `Expected 403 actual request for ${badOrigin}`);
+      assert.equal(badActual.headers.get('access-control-allow-origin'), null);
+    }
+
     const healthRes = await fetch(`${baseUrl}/api/health`);
     assert.equal(healthRes.status, 200);
 
-    // 1. Bootstrap status reports true on empty state
+    // 1. Bootstrap status reports true and configured on empty state
     const status1 = (await (await fetch(`${baseUrl}/api/auth/bootstrap-status`)).json()) as any;
     assert.equal(status1.needsBootstrap, true);
+    assert.equal(status1.setupSecretRequired, true);
+    assert.equal(status1.bootstrapConfigured, true);
 
-    // 2. Initialize Super Admin via HTTP
-    const bootRes = await fetch(`${baseUrl}/api/auth/bootstrap-super-admin`, {
+    // 1b. Missing or wrong setupSecret over HTTP -> 403
+    const missingSecretBoot = await fetch(`${baseUrl}/api/auth/bootstrap-super-admin`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -553,18 +757,49 @@ test('HTTP Express endpoints enforce RBAC, bootstrap routes, and reject non-Supe
         password: 'SuperAdmin@2026!',
       }),
     });
-    assert.equal(bootRes.status, 201);
-    const bootJson = (await bootRes.json()) as any;
-    assert.equal(bootJson.user.employeeCode, 'GR-VP-001');
-    assert.equal(bootJson.user.username, 'VIKRAM@GR001');
+    assert.equal(missingSecretBoot.status, 403);
 
-    // 3. Subsequent bootstrap blocked (409)
+    const wrongSecretBoot = await fetch(`${baseUrl}/api/auth/bootstrap-super-admin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Vikram Patel',
+        password: 'SuperAdmin@2026!',
+        setupSecret: 'wrong-secret',
+      }),
+    });
+    assert.equal(wrongSecretBoot.status, 403);
+
+    // 2. Initialize Super Admin via HTTP -> GLC-001 & VIKRAM@GR000
+    const bootRes = await fetch(`${baseUrl}/api/auth/bootstrap-super-admin`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://app.glacetorremedies.co.in',
+      },
+      body: JSON.stringify({
+        fullName: 'Vikram Patel',
+        password: 'SuperAdmin@2026!',
+        setupSecret: 'HttpBootSecret#2026',
+      }),
+    });
+    assert.equal(bootRes.status, 201);
+    assert.equal(
+      bootRes.headers.get('access-control-allow-origin'),
+      'https://app.glacetorremedies.co.in'
+    );
+    const bootJson = (await bootRes.json()) as any;
+    assert.equal(bootJson.user.employeeCode, 'GLC-001');
+    assert.equal(bootJson.user.username, 'VIKRAM@GR000');
+
+    // 3. Subsequent bootstrap with already-used secret blocked (409)
     const boot2Res = await fetch(`${baseUrl}/api/auth/bootstrap-super-admin`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         fullName: 'Attacker',
         password: 'Attacker@2026!',
+        setupSecret: 'HttpBootSecret#2026',
       }),
     });
     assert.equal(boot2Res.status, 409);
@@ -577,8 +812,8 @@ test('HTTP Express endpoints enforce RBAC, bootstrap routes, and reject non-Supe
     });
     assert.equal(unauthRes.status, 401);
 
-    // 5. Super Admin creates Manish Sharma (sequence 002 because Super Admin took 001 in fresh empty bootstrap)
-    const createRes = await fetch(`${baseUrl}/api/admin/employees`, {
+    // 5. Super Admin creates Manish Sharma (GR-MS-001 / MANISH@GR001) & Deepak Kushwah (GR-DK-002 / DEEPAK@GR002)
+    const createManishRes = await fetch(`${baseUrl}/api/admin/employees`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -591,10 +826,28 @@ test('HTTP Express endpoints enforce RBAC, bootstrap routes, and reject non-Supe
         designation: 'Marketing Executive',
       }),
     });
-    assert.equal(createRes.status, 201);
-    const createdJson = (await createRes.json()) as any;
-    assert.equal(createdJson.employeeCode, 'GR-MS-002');
-    assert.equal(createdJson.username, 'MANISH@GR002');
+    assert.equal(createManishRes.status, 201);
+    const manishJson = (await createManishRes.json()) as any;
+    assert.equal(manishJson.employeeCode, 'GR-MS-001');
+    assert.equal(manishJson.username, 'MANISH@GR001');
+
+    const createDeepakRes = await fetch(`${baseUrl}/api/admin/employees`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer user-token:${bootJson.user.uid}`,
+      },
+      body: JSON.stringify({
+        fullName: 'Deepak Kushwah',
+        role: 'ME',
+        department: 'Marketing',
+        designation: 'Marketing Executive',
+      }),
+    });
+    assert.equal(createDeepakRes.status, 201);
+    const deepakJson = (await createDeepakRes.json()) as any;
+    assert.equal(deepakJson.employeeCode, 'GR-DK-002');
+    assert.equal(deepakJson.username, 'DEEPAK@GR002');
 
     // 6. Admin role (non-Super Admin) & ME token trying to access Super Admin endpoints -> 403 Forbidden
     const adminCreateRes = await fetch(`${baseUrl}/api/admin/employees`, {
@@ -607,8 +860,10 @@ test('HTTP Express endpoints enforce RBAC, bootstrap routes, and reject non-Supe
     });
     assert.equal(adminCreateRes.status, 201);
     const regularAdmin = (await adminCreateRes.json()) as any;
+    assert.equal(regularAdmin.employeeCode, 'GR-RA-003');
+    assert.equal(regularAdmin.username, 'REGULAR@GR003');
 
-    for (const nonSuperUid of [createdJson.uid, regularAdmin.uid]) {
+    for (const nonSuperUid of [manishJson.uid, regularAdmin.uid]) {
       const blockedCreate = await fetch(`${baseUrl}/api/admin/employees`, {
         method: 'POST',
         headers: {
@@ -625,7 +880,7 @@ test('HTTP Express endpoints enforce RBAC, bootstrap routes, and reject non-Supe
       assert.equal(blockedLogs.status, 403);
 
       const blockedReset = await fetch(
-        `${baseUrl}/api/admin/employees/${createdJson.employeeId}/reset-password`,
+        `${baseUrl}/api/admin/employees/${manishJson.employeeId}/reset-password`,
         {
           method: 'POST',
           headers: { Authorization: `Bearer user-token:${nonSuperUid}` },

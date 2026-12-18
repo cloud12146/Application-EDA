@@ -294,7 +294,8 @@ function WorkspaceApp() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [needsFirstAdminSetup, setNeedsFirstAdminSetup] = useState(false);
-  const [bootstrapSetupSecretRequired, setBootstrapSetupSecretRequired] = useState(false);
+  const [bootstrapSetupSecretRequired, setBootstrapSetupSecretRequired] = useState(true);
+  const [bootstrapConfigured, setBootstrapConfigured] = useState(true);
   const [unauthorizedAccount, setUnauthorizedAccount] = useState(false);
   const [settings, setSettings] = useState<CompanySettings | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
@@ -397,10 +398,12 @@ function WorkspaceApp() {
         try {
           const boot = await getBootstrapStatus();
           setNeedsFirstAdminSetup(Boolean(boot.needsBootstrap));
-          setBootstrapSetupSecretRequired(Boolean(boot.setupSecretRequired));
+          setBootstrapSetupSecretRequired(Boolean(boot.setupSecretRequired ?? true));
+          setBootstrapConfigured(boot.bootstrapConfigured !== false);
         } catch {
           setNeedsFirstAdminSetup(false);
-          setBootstrapSetupSecretRequired(false);
+          setBootstrapSetupSecretRequired(true);
+          setBootstrapConfigured(true);
         }
 
         setAuthReady(true);
@@ -1235,6 +1238,7 @@ function WorkspaceApp() {
           currentUser={currentUser}
           needsFirstAdminSetup={needsFirstAdminSetup}
           bootstrapSetupSecretRequired={bootstrapSetupSecretRequired}
+          bootstrapConfigured={bootstrapConfigured}
           accountDeactivated={Boolean(currentUser && !currentUser.isActive)}
           unauthorizedAccount={unauthorizedAccount}
           forcePasswordChange={Boolean(currentUser && currentUser.mustChangePassword === true)}

@@ -59,15 +59,13 @@ gcloud iam service-accounts add-iam-policy-binding "${SA_EMAIL}" \
 
 ## 3. Deploy Firestore Security Rules
 
-From the repository root:
+From the repository root (already configured via `firebase.json` and `.firebaserc` for project `ethereal-anthem-x53bd` and Firestore database `ai-studio-45292b3d-59bf-4bfa-a83d-af755d677316`):
 
 ```bash
 npx firebase login
 npx firebase use ethereal-anthem-x53bd
-npx firebase deploy --only firestore:rules --project ethereal-anthem-x53bd
+npx firebase deploy --only firestore:rules
 ```
-
-*(Ensure `firebase.json` points `"firestore": { "rules": "firestore.rules" }` if initializing Firebase CLI for the first time.)*
 
 ---
 
@@ -87,10 +85,10 @@ gcloud run deploy glacetor-auth-backend \
   --min-instances 0 \
   --max-instances 5 \
   --memory 512Mi \
-  --set-env-vars "FIREBASE_PROJECT_ID=ethereal-anthem-x53bd,FIRESTORE_DATABASE_ID=ai-studio-45292b3d-59bf-4bfa-a83d-af755d677316,ALLOWED_ORIGINS=https://ethereal-anthem-x53bd.web.app,https://ethereal-anthem-x53bd.firebaseapp.com,https://localhost,capacitor://localhost"
+  --set-env-vars "FIREBASE_PROJECT_ID=ethereal-anthem-x53bd,FIRESTORE_DATABASE_ID=ai-studio-45292b3d-59bf-4bfa-a83d-af755d677316,ALLOWED_ORIGINS=https://app.glacetorremedies.co.in,https://ethereal-anthem-x53bd.web.app,https://ethereal-anthem-x53bd.firebaseapp.com,https://localhost,capacitor://localhost,BOOTSTRAP_SETUP_SECRET=<REPLACE_WITH_ONE_TIME_SECRET>"
 ```
 
-*(Optional hardening: include `BOOTSTRAP_SETUP_SECRET=<one-time-token>` if bootstrapping a brand-new empty Firestore instance via the First-Time Super Admin Bootstrap screen.)*
+*(Mandatory security gate: `BOOTSTRAP_SETUP_SECRET` is required for `POST /api/auth/bootstrap-super-admin`. If omitted or empty, first-time web bootstrap fails closed with HTTP `503`. Rotate or remove `BOOTSTRAP_SETUP_SECRET` after Super Admin initialization completes.)*
 
 Note the Cloud Run Service URL printed at the end (for example `https://glacetor-auth-backend-xxxxx-as.a.run.app`).
 
@@ -115,7 +113,7 @@ You can also inspect or configure the backend URL in the Super Admin **Company S
 
 ## 6. Initialize Super Admin Username & Provision Initial Employees
 
-If migrating an existing Super Admin account (such as legacy `GLC-001`) to Company Username + Password login, or initializing a new Super Admin from CLI before first web login:
+If migrating an existing Super Admin account (such as legacy `GLC-001`) to Company Username + Password login, or initializing a new Super Admin (`GLC-001` / `NAME@GR000`, preserving `GR-MS-001` & `GR-DK-002`) from CLI before first web login:
 
 ```bash
 cd backend
@@ -124,8 +122,8 @@ npm install
 # Step 1: Safe read-only check of existing Super Admin status
 npx tsx scripts/bootstrapOrMigrateSuperAdmin.ts
 
-# Step 2: Attach or bootstrap Super Admin username/password (requires --confirm and SUPER_ADMIN_FULL_NAME / SUPER_ADMIN_PASSWORD)
-SUPER_ADMIN_FULL_NAME="Company Super Admin" SUPER_ADMIN_PASSWORD="<StrongPassword>" npx tsx scripts/bootstrapOrMigrateSuperAdmin.ts --confirm
+# Step 2: Attach or bootstrap Super Admin username/password (requires --confirm and BOOTSTRAP_SETUP_SECRET for fresh DB)
+BOOTSTRAP_SETUP_SECRET="<StrongOneTimeSecret>" SUPER_ADMIN_FULL_NAME="Company Super Admin" SUPER_ADMIN_PASSWORD="<StrongPassword>" npx tsx scripts/bootstrapOrMigrateSuperAdmin.ts --confirm
 ```
 
 Then provision initial Marketing Executives (`GR-MS-001` & `GR-DK-002`):

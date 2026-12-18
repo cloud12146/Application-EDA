@@ -76,6 +76,36 @@ export function generateCompanyUsername(fullName: string, sequenceNumber: number
 }
 
 /**
+ * Generates executive Super Admin username (`NAME@GR000`) so initial Super Admin
+ * provisioning never consumes or collides with reserved sequential IDs (001, 002...).
+ */
+export function generateSuperAdminUsername(fullName: string): string {
+  const words = fullName
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-zA-Z0-9]/g, ''))
+    .filter((w) => w.length > 0);
+
+  if (words.length === 0) {
+    throw new Error('Full name must contain alphabetical characters to generate username.');
+  }
+
+  let base = words[0].toUpperCase().slice(0, 24);
+  if (base.length < 2) {
+    const second = (words[1] || base).toUpperCase();
+    base = `${base}${second}`.slice(0, 24);
+  }
+  if (!/^[A-Z]/.test(base)) {
+    base = `E${base}`.slice(0, 24);
+  }
+  if (base.length < 2) {
+    base = `${base}X`;
+  }
+
+  return `${base}@GR000`;
+}
+
+/**
  * Parses sequence integer from GR-XX-NNN codes while ignoring legacy non-GR codes like GLC-001.
  */
 export function parseGrSequenceNumber(employeeCode?: string | null): number | null {

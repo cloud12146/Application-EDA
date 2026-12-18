@@ -8,45 +8,80 @@ import {
 import { getFirebaseAdminHandles } from './firebaseAdmin.js';
 import { createEmployeeAuthRouter } from './routes/employeeAuthRouter.js';
 
-export function createCloudRunApp(serviceOverride?: EmployeeService) {
+export interface CloudRunAppOptions {
+  allowedOrigins?: string[];
+}
+
+export const DEFAULT_ALLOWED_ORIGINS = [
+  'https://app.glacetorremedies.co.in',
+  'https://ethereal-anthem-x53bd.web.app',
+  'https://ethereal-anthem-x53bd.firebaseapp.com',
+  'https://localhost',
+  'capacitor://localhost',
+  'http://localhost',
+  'http://localhost:3000',
+  'http://localhost:5173',
+] as const;
+
+function normalizeOrigin(origin: string): string {
+  return origin.trim().replace(/\/+$/, '');
+}
+
+export function createCloudRunApp(
+  serviceOverride?: EmployeeService,
+  options?: CloudRunAppOptions
+) {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '512kb' }));
 
   const envOrigins = (process.env.ALLOWED_ORIGINS || '')
     .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
+    .map(normalizeOrigin)
+    .filter(Boolean);
+
+  const customOrigins = (options?.allowedOrigins || [])
+    .map(normalizeOrigin)
     .filter(Boolean);
 
   const allowedOrigins = new Set<string>([
-    'https://ethereal-anthem-x53bd.web.app',
-    'https://ethereal-anthem-x53bd.firebaseapp.com',
-    'https://localhost',
-    'capacitor://localhost',
-    'http://localhost',
-    'http://localhost:3000',
-    'http://localhost:5173',
+    ...DEFAULT_ALLOWED_ORIGINS,
     ...envOrigins,
+    ...customOrigins,
   ]);
 
   app.use((req: Request, res: Response, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Vary', 'Origin');
 
-    const origin = (req.headers.origin || '').trim();
-    const isAllowedPreview = /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin);
-    if (origin && (allowedOrigins.has(origin) || isAllowedPreview)) {
+    const rawOrigin = req.headers.origin;
+    if (rawOrigin !== undefined) {
+      const origin = normalizeOrigin(String(rawOrigin));
+      const isAllowed = Boolean(origin) && allowedOrigins.has(origin);
+
+      if (!isAllowed) {
+        res.status(403).json({
+          error: 'CORS policy: Origin is not allowed.',
+          code: 'CORS_ORIGIN_FORBIDDEN',
+        });
+        return;
+      }
+
       res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
-    }
 
-    if (req.method === 'OPTIONS') {
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    } else if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
     }
+
     next();
   });
 

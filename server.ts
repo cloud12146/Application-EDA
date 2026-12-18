@@ -149,29 +149,49 @@ async function startServer() {
   app.use(express.json({ limit: '1mb' }));
 
   const configuredOrigin = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  const envOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
   const allowedOrigins = new Set<string>([
+    'https://app.glacetorremedies.co.in',
+    'https://ethereal-anthem-x53bd.web.app',
+    'https://ethereal-anthem-x53bd.firebaseapp.com',
     'https://localhost',
     'capacitor://localhost',
     'http://localhost',
     'http://localhost:3000',
     'http://localhost:5173',
+    ...envOrigins,
   ]);
   if (configuredOrigin) {
     allowedOrigins.add(configuredOrigin);
   }
 
   app.use((req: Request, res: Response, next) => {
-    const origin = (req.headers.origin || '').trim();
+    res.setHeader('Vary', 'Origin');
+    const rawOrigin = req.headers.origin;
+    const origin = rawOrigin !== undefined ? String(rawOrigin).trim().replace(/\/+$/, '') : '';
     const isAllowedCloudRunPreview =
-      /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin);
-    if (origin && (allowedOrigins.has(origin) || isAllowedCloudRunPreview)) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Vary', 'Origin');
-      res.setHeader(
-        'Access-Control-Allow-Headers',
-        'Content-Type, Authorization'
-      );
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      Boolean(origin) && /^https:\/\/ais-(?:dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(origin);
+
+    if (rawOrigin !== undefined) {
+      if (!origin || (!allowedOrigins.has(origin) && !isAllowedCloudRunPreview)) {
+        if (req.path.startsWith('/api/') || req.method === 'OPTIONS') {
+          res.status(403).json({
+            error: 'CORS policy: Origin is not allowed.',
+            code: 'CORS_ORIGIN_FORBIDDEN',
+          });
+          return;
+        }
+      } else {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader(
+          'Access-Control-Allow-Headers',
+          'Content-Type, Authorization'
+        );
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      }
     }
     if (req.method === 'OPTIONS') {
       res.status(204).end();

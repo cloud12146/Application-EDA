@@ -250,15 +250,14 @@ export const SettingsModule: React.FC<{
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-2 text-xs text-slate-600">
         <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
           <Globe className="w-4 h-4 text-[#0F2744]" />
-          Firebase Hosting & Standalone PWA Deployment
+          Firebase Rules &amp; Production Domain Deployment
         </div>
         <p>
-          This application runs independently from your main company website and deploys directly to a free HTTPS Firebase-provided URL (<code className="font-mono">https://&lt;project-id&gt;.web.app</code>) without purchasing a custom domain:
+          Firebase CLI configuration (<code className="font-mono">firebase.json</code> &amp; <code className="font-mono">.firebaserc</code>) is preconfigured for project <code className="font-mono">ethereal-anthem-x53bd</code> and CORS allows <code className="font-mono">https://app.glacetorremedies.co.in</code>:
         </p>
         <pre className="bg-slate-900 text-slate-100 p-3 rounded-lg font-mono text-[11px] overflow-x-auto">
 {`npm run build
-npx firebase init hosting   # public dir: dist, single-page app rewrite: Yes
-npx firebase deploy --only hosting,firestore:rules`}
+npx firebase deploy --only firestore:rules`}
         </pre>
       </div>
     </div>

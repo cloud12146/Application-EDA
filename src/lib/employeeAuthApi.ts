@@ -4,6 +4,7 @@ import { Employee, EmployeeCreationLog } from '../types/erp';
 export interface BootstrapStatusResponse {
   needsBootstrap: boolean;
   setupSecretRequired: boolean;
+  bootstrapConfigured?: boolean;
 }
 
 export interface BootstrapSuperAdminPayload {

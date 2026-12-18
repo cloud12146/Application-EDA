@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import {
-  generateCompanyUsername,
+  generateSuperAdminUsername,
   normalizeCompanyUsername,
   usernameToDocKey,
 } from '../src/employeeIdGenerator.js';
@@ -95,13 +95,11 @@ async function main() {
     return;
   }
 
-  const seqStatus = await service.getSequenceStatus();
   const displayName = String(
     process.env.SUPER_ADMIN_FULL_NAME || userDoc?.displayName || empDoc?.data.fullName || 'Super Admin'
   ).trim();
-  const targetSeq = seqStatus.nextSequence;
   const rawUsername =
-    process.env.SUPER_ADMIN_USERNAME || generateCompanyUsername(displayName, targetSeq);
+    process.env.SUPER_ADMIN_USERNAME || generateSuperAdminUsername(displayName);
   const { displayUsername, normalizedKey } = normalizeCompanyUsername(rawUsername);
   const usernameKey = usernameToDocKey(normalizedKey);
 

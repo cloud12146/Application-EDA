@@ -43,6 +43,7 @@ interface AuthPortalProps {
   currentUser?: UserAccount | null;
   needsFirstAdminSetup: boolean;
   bootstrapSetupSecretRequired?: boolean;
+  bootstrapConfigured?: boolean;
   accountDeactivated: boolean;
   unauthorizedAccount?: boolean;
   forcePasswordChange?: boolean;
@@ -56,7 +57,8 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   firebaseUser,
   currentUser,
   needsFirstAdminSetup,
-  bootstrapSetupSecretRequired = false,
+  bootstrapSetupSecretRequired = true,
+  bootstrapConfigured = true,
   accountDeactivated,
   unauthorizedAccount = false,
   forcePasswordChange = false,
@@ -233,8 +235,14 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
       setErrorMsg('Password and confirmation do not match.');
       return;
     }
-    if (bootstrapSetupSecretRequired && !setupSecret.trim()) {
-      setErrorMsg('Provisioning setup secret is required by backend configuration.');
+    if (!bootstrapConfigured) {
+      setErrorMsg(
+        'Super Admin bootstrap is disabled on the backend because BOOTSTRAP_SETUP_SECRET is not configured.'
+      );
+      return;
+    }
+    if ((bootstrapSetupSecretRequired || true) && !setupSecret.trim()) {
+      setErrorMsg('Bootstrap setup secret is required to initialize the Super Admin account.');
       return;
     }
 
@@ -247,7 +255,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
         officeLat: Number(officeLat) || 19.076,
         officeLng: Number(officeLng) || 72.8777,
         officeRadiusM: Math.max(50, Number(officeRadius) || 500),
-        ...(setupSecret.trim() ? { setupSecret: setupSecret.trim() } : {}),
+        setupSecret: setupSecret.trim(),
       });
       await signInWithCustomToken(auth, res.customToken);
       setAdminPassword('');
@@ -280,8 +288,17 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
           </div>
 
           <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs leading-relaxed mb-5">
-            No Super Admin account exists yet. Create the first executive Super Admin credentials below. This provisions <strong className="font-semibold">GR-XX-001</strong> with a <strong className="font-semibold">NAME@GR001</strong> login username on the backend and permanently locks bootstrap.
+            No Super Admin account exists yet. Create the first executive Super Admin credentials below. This provisions executive ID <strong className="font-semibold">GLC-001</strong> with a <strong className="font-semibold">NAME@GR000</strong> login username on the backend and permanently locks bootstrap while preserving <strong className="font-semibold">GR-MS-001</strong> and <strong className="font-semibold">GR-DK-002</strong>.
           </div>
+
+          {!bootstrapConfigured && (
+            <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Backend bootstrap is locked (fail-closed): set <code className="font-mono font-semibold">BOOTSTRAP_SETUP_SECRET</code> on the Cloud Run Auth Backend before initializing Super Admin.
+              </span>
+            </div>
+          )}
 
           {errorMsg && (
             <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs flex items-start gap-2">
@@ -307,14 +324,14 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Company Username (Optional — Blank auto-assigns NAME@GR001)
+                Company Username (Optional — Blank auto-assigns NAME@GR000)
               </label>
               <input
                 type="text"
                 autoCapitalize="characters"
                 value={adminUsername}
                 onChange={(e) => setAdminUsername(e.target.value.toUpperCase())}
-                placeholder="AUTO (e.g. RAJESH@GR001)"
+                placeholder="AUTO (e.g. RAJESH@GR000)"
                 className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2744]"
               />
             </div>
@@ -348,21 +365,19 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
               </div>
             </div>
 
-            {bootstrapSetupSecretRequired && (
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Bootstrap Setup Secret
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={setupSecret}
-                  onChange={(e) => setSetupSecret(e.target.value)}
-                  placeholder="Enter BOOTSTRAP_SETUP_SECRET"
-                  className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2744]"
-                />
-              </div>
-            )}
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Bootstrap Setup Secret (Required)
+              </label>
+              <input
+                type="password"
+                required
+                value={setupSecret}
+                onChange={(e) => setSetupSecret(e.target.value)}
+                placeholder="Enter BOOTSTRAP_SETUP_SECRET"
+                className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2744]"
+              />
+            </div>
 
             <div className="grid grid-cols-3 gap-3">
               <div>
@@ -408,7 +423,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !bootstrapConfigured}
               className="w-full py-3 text-sm font-semibold text-white bg-[#0F2744] hover:bg-[#16355C] rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
             >
               {loading ? (
