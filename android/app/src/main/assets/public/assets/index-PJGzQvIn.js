@@ -58440,7 +58440,7 @@ function f(t = !1) {
 	typeof window > "u" || (window.CapacitorUtils = window.CapacitorUtils || {}, window.Capacitor !== void 0 && !t ? s$1(window) : window.cordova !== void 0 && u(window));
 }
 // node_modules/@capacitor/geolocation/dist/esm/index.js
-var Geolocation = registerPlugin("Geolocation", { web: () => __vitePreload(() => import("./web-qNOOO053.js").then((m) => new m.GeolocationWeb()), []) });
+var Geolocation = registerPlugin("Geolocation", { web: () => __vitePreload(() => import("./web-CmtkFpS7.js").then((m) => new m.GeolocationWeb()), []) });
 f();
 // src/lib/nativeGeolocation.ts
 function toUnifiedPosition(pos) {
@@ -114324,6 +114324,7 @@ var EmployeesModule = ({ currentUser, employees, users, onCheckLiveLocation }) =
 						grantedAt: serverTimestamp(),
 						grantedBy: currentUser.uid
 					});
+					else batch.delete(doc(db, "admins", linkedUser.uid));
 				}
 				await batch.commit();
 			}
@@ -124457,9 +124458,15 @@ var InventoryReorderAdvisor = ({ isOpen, onClose, currentUser, products, salesOr
 		setApplyMsg("");
 		setAppliedIds(/* @__PURE__ */ new Set());
 		try {
+			const fbUser = auth.currentUser;
+			if (!fbUser) throw new Error("Sign in with your company account to run reorder intelligence.");
+			const idToken = await fbUser.getIdToken();
 			const res = await fetch(buildApiUrl("/api/inventory/reorder-suggestions"), {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${idToken}`
+				},
 				body: JSON.stringify({
 					products: demandSnapshots,
 					leadTimeDays: Number(leadTimeDays) || 7,

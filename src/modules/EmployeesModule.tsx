@@ -377,6 +377,8 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
               grantedAt: serverTimestamp(),
               grantedBy: currentUser.uid,
             });
+          } else {
+            batch.delete(doc(db, 'admins', linkedUser.uid));
           }
         }
         await batch.commit();

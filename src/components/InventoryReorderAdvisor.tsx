@@ -9,7 +9,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { buildApiUrl } from '../lib/apiClient';
 import { logActivity } from '../lib/erpActions';
 import { formatTimestamp, tsToMs } from '../lib/utils';
@@ -217,9 +217,17 @@ export const InventoryReorderAdvisor: React.FC<InventoryReorderAdvisorProps> = (
     setAppliedIds(new Set());
 
     try {
+      const fbUser = auth.currentUser;
+      if (!fbUser) {
+        throw new Error('Sign in with your company account to run reorder intelligence.');
+      }
+      const idToken = await fbUser.getIdToken();
       const res = await fetch(buildApiUrl('/api/inventory/reorder-suggestions'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           products: demandSnapshots,
           leadTimeDays: Number(leadTimeDays) || 7,

@@ -71,10 +71,23 @@ npx firebase deploy --only firestore:rules
 
 ## 4. Deploy Dedicated Cloud Run Service
 
-From the `backend/` directory:
+From the `backend/` directory, create a temporary `env.yaml` (never commit `env.yaml` to Git — it is already ignored by `.gitignore`) so comma-separated `ALLOWED_ORIGINS` are parsed safely without splitting bugs:
+
+```yaml
+# backend/env.yaml (do NOT commit)
+FIREBASE_PROJECT_ID: "ethereal-anthem-x53bd"
+FIRESTORE_DATABASE_ID: "ai-studio-45292b3d-59bf-4bfa-a83d-af755d677316"
+ALLOWED_ORIGINS: "https://app.glacetorremedies.co.in,https://ethereal-anthem-x53bd.web.app,https://ethereal-anthem-x53bd.firebaseapp.com,https://localhost,capacitor://localhost"
+```
+
+Store `BOOTSTRAP_SETUP_SECRET` in Google Secret Manager (rotate or remove after first-time Super Admin initialization completes):
 
 ```bash
 cd backend
+
+# Optional: store one-time bootstrap secret securely in Secret Manager
+printf '%s' '<REPLACE_WITH_ONE_TIME_SECRET>' | \
+  gcloud secrets create glacetor-bootstrap-secret --data-file=-
 
 gcloud run deploy glacetor-auth-backend \
   --source . \
@@ -83,10 +96,13 @@ gcloud run deploy glacetor-auth-backend \
   --service-account "${SA_EMAIL}" \
   --allow-unauthenticated \
   --min-instances 0 \
-  --max-instances 5 \
+  --max-instances 1 \
   --memory 512Mi \
-  --set-env-vars "FIREBASE_PROJECT_ID=ethereal-anthem-x53bd,FIRESTORE_DATABASE_ID=ai-studio-45292b3d-59bf-4bfa-a83d-af755d677316,ALLOWED_ORIGINS=https://app.glacetorremedies.co.in,https://ethereal-anthem-x53bd.web.app,https://ethereal-anthem-x53bd.firebaseapp.com,https://localhost,capacitor://localhost,BOOTSTRAP_SETUP_SECRET=<REPLACE_WITH_ONE_TIME_SECRET>"
+  --env-vars-file env.yaml \
+  --set-secrets "BOOTSTRAP_SETUP_SECRET=glacetor-bootstrap-secret:latest"
 ```
+
+*(Note on rate limiting: the built-in limiter is in-memory per container instance. Keep `--max-instances 1` for consistent limits, or enable Google Cloud Armor / Redis Memorystore before increasing `--max-instances`.)*
 
 *(Mandatory security gate: `BOOTSTRAP_SETUP_SECRET` is required for `POST /api/auth/bootstrap-super-admin`. If omitted or empty, first-time web bootstrap fails closed with HTTP `503`. Rotate or remove `BOOTSTRAP_SETUP_SECRET` after Super Admin initialization completes.)*
 
@@ -117,7 +133,7 @@ If migrating an existing Super Admin account (such as legacy `GLC-001`) to Compa
 
 ```bash
 cd backend
-npm install
+npm ci
 
 # Step 1: Safe read-only check of existing Super Admin status
 npx tsx scripts/bootstrapOrMigrateSuperAdmin.ts

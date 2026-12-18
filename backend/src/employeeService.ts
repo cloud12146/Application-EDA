@@ -87,6 +87,7 @@ export interface StoreTransaction {
   listCollection(collection: string): Promise<Array<{ id: string; data: Record<string, any> }>>;
   set(collection: string, id: string, data: Record<string, any>): void;
   update(collection: string, id: string, data: Record<string, any>): void;
+  delete(collection: string, id: string): void;
 }
 
 export interface StoreBackend {
@@ -164,6 +165,9 @@ export function createFirestoreStoreAdapter(db: Firestore): StoreBackend {
           },
           update(col: string, id: string, data: Record<string, any>) {
             fsTx.update(db.collection(col).doc(id), data);
+          },
+          delete(col: string, id: string) {
+            fsTx.delete(db.collection(col).doc(id));
           },
         };
         return fn(adapter);
@@ -330,6 +334,9 @@ function timingSafeEqualsStrings(a: string, b: string): boolean {
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
 }
+
+// Precomputed dummy scrypt hash used to equalize login response timing when username does not exist
+const DUMMY_CREDENTIAL = hashPasswordScrypt('Glacetor#TimingDummy2026!');
 
 export class EmployeeService {
   private readonly bootstrapSetupSecret: string;
@@ -681,17 +688,20 @@ export class EmployeeService {
       this.store.getDoc('employeeAuth', decoded.uid),
     ]);
 
-    if (
-      (userDoc && userDoc.isActive === false) ||
-      (authSecret && authSecret.isActive === false)
-    ) {
+    if (!userDoc || userDoc.isActive !== true) {
+      throw new HttpError(403, 'Your account is deactivated or no longer exists.');
+    }
+
+    if (authSecret && authSecret.isActive === false) {
       throw new HttpError(403, 'Your account is deactivated.');
     }
 
-    const isAdminTableSuperAdmin = adminDoc?.role === 'Super Admin';
-    const isUserTableSuperAdmin = userDoc?.role === 'Super Admin' && userDoc?.isActive === true;
+    // Fail closed: require active users/{uid}.role === 'Super Admin'.
+    // Stale admins/{uid} documents alone NEVER grant Super Admin privileges.
+    const isUserTableSuperAdmin = userDoc.role === 'Super Admin' && userDoc.isActive === true;
+    const isAdminTableConsistent = !adminDoc || adminDoc.role === 'Super Admin';
 
-    if (!isAdminTableSuperAdmin && !isUserTableSuperAdmin) {
+    if (!isUserTableSuperAdmin || !isAdminTableConsistent) {
       throw new HttpError(
         403,
         'Forbidden: Only an active Super Admin can manage employee accounts and credentials.'
@@ -1289,12 +1299,14 @@ export class EmployeeService {
       displayUsername = normalized.displayUsername;
       normalizedKey = normalized.normalizedKey;
     } catch {
+      verifyPasswordScrypt(password, DUMMY_CREDENTIAL.passwordHash, DUMMY_CREDENTIAL.passwordSalt);
       throw new HttpError(401, 'Invalid company username or password.');
     }
 
     const usernameKey = usernameToDocKey(normalizedKey);
     const reservation = await this.store.getDoc('usernames', usernameKey);
     if (!reservation || !reservation.uid) {
+      verifyPasswordScrypt(password, DUMMY_CREDENTIAL.passwordHash, DUMMY_CREDENTIAL.passwordSalt);
       throw new HttpError(401, 'Invalid company username or password.');
     }
 
@@ -1306,14 +1318,8 @@ export class EmployeeService {
     ]);
 
     if (!authSecret || !userDoc || !empDoc) {
+      verifyPasswordScrypt(password, DUMMY_CREDENTIAL.passwordHash, DUMMY_CREDENTIAL.passwordSalt);
       throw new HttpError(401, 'Invalid company username or password.');
-    }
-
-    if (authSecret.isActive === false || userDoc.isActive === false || empDoc.status !== 'Active') {
-      throw new HttpError(
-        403,
-        'Your account has been deactivated by Super Admin. Contact administration.'
-      );
     }
 
     const nowMs = Date.now();
@@ -1345,6 +1351,14 @@ export class EmployeeService {
         shouldLock
           ? 'Too many incorrect password attempts. Account locked for 15 minutes.'
           : 'Invalid company username or password.'
+      );
+    }
+
+    // Check deactivation only AFTER verifying the password to prevent username enumeration
+    if (authSecret.isActive === false || userDoc.isActive === false || empDoc.status !== 'Active') {
+      throw new HttpError(
+        403,
+        'Your account has been deactivated by Super Admin. Contact administration.'
       );
     }
 
@@ -1553,6 +1567,23 @@ export class EmployeeService {
     const nowTs = this.store.serverTimestamp();
 
     await this.store.runTransaction(async (tx) => {
+      if (!isActive && empDoc.role === 'Super Admin') {
+        const users = await tx.listCollection('users');
+        const remainingActiveSuperAdmins = users.filter(
+          (u) =>
+            u.id !== String(empDoc.uid || '') &&
+            u.data.role === 'Super Admin' &&
+            u.data.isActive === true
+        );
+        if (remainingActiveSuperAdmins.length === 0) {
+          throw new HttpError(
+            400,
+            'Cannot deactivate the last active Super Admin account.',
+            'LAST_SUPER_ADMIN_PROTECTED'
+          );
+        }
+      }
+
       tx.update('employees', employeeId, {
         status: nextStatus,
         updatedAt: nowTs,
@@ -1639,7 +1670,31 @@ export class EmployeeService {
     const nextStatus = updates.status || empDoc.status;
     const nowTs = this.store.serverTimestamp();
 
+    const roleChanged = nextRole !== empDoc.role;
+    const isDeactivating = nextStatus !== 'Active';
+
     await this.store.runTransaction(async (tx) => {
+      const targetUid = empDoc.uid ? String(empDoc.uid) : '';
+      const wasSuperAdmin = empDoc.role === 'Super Admin';
+      const losesSuperAdmin = wasSuperAdmin && (nextRole !== 'Super Admin' || isDeactivating);
+
+      if (losesSuperAdmin && targetUid) {
+        const users = await tx.listCollection('users');
+        const remainingActiveSuperAdmins = users.filter(
+          (u) =>
+            u.id !== targetUid &&
+            u.data.role === 'Super Admin' &&
+            u.data.isActive === true
+        );
+        if (remainingActiveSuperAdmins.length === 0) {
+          throw new HttpError(
+            400,
+            'Cannot downgrade or deactivate the last active Super Admin account.',
+            'LAST_SUPER_ADMIN_PROTECTED'
+          );
+        }
+      }
+
       tx.update('employees', employeeId, {
         fullName: nextName,
         phone: updates.phone !== undefined ? updates.phone.trim().slice(0, 32) : empDoc.phone || '',
@@ -1667,8 +1722,8 @@ export class EmployeeService {
         updatedAt: nowTs,
       });
 
-      if (empDoc.uid) {
-        const uid = String(empDoc.uid);
+      if (targetUid) {
+        const uid = targetUid;
         const userDoc = await tx.get('users', uid);
         if (userDoc) {
           tx.update('users', uid, {
@@ -1696,6 +1751,7 @@ export class EmployeeService {
             updatedAt: nowTs,
           });
         }
+        // Keep admins/{uid} strictly synchronized with users/{uid}.role
         if (nextRole === 'Super Admin' || nextRole === 'Admin') {
           tx.set('admins', uid, {
             uid,
@@ -1704,6 +1760,9 @@ export class EmployeeService {
             grantedAt: nowTs,
             grantedBy: actor.uid,
           });
+        } else {
+          // Immediately remove stale admins/{uid} privilege record on downgrade
+          tx.delete('admins', uid);
         }
       }
     });
@@ -1712,10 +1771,10 @@ export class EmployeeService {
       await this.auth
         .updateUser(String(empDoc.uid), {
           displayName: nextName,
-          disabled: nextStatus !== 'Active',
+          disabled: isDeactivating,
         })
         .catch(() => undefined);
-      if (nextStatus !== 'Active') {
+      if (isDeactivating || roleChanged) {
         await this.auth.revokeRefreshTokens(String(empDoc.uid)).catch(() => undefined);
       }
     }

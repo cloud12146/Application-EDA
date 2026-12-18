@@ -121,6 +121,7 @@ function createTestHarness(options?: {
       const run = txQueue.then(async () => {
         const stagedSets: Array<{ col: string; id: string; data: Record<string, any> }> = [];
         const stagedUpdates: Array<{ col: string; id: string; data: Record<string, any> }> = [];
+        const stagedDeletes: Array<{ col: string; id: string }> = [];
 
         const tx: StoreTransaction = {
           async get(col, id) {
@@ -138,6 +139,9 @@ function createTestHarness(options?: {
           },
           update(col, id, data) {
             stagedUpdates.push({ col, id, data: clone(data) });
+          },
+          delete(col, id) {
+            stagedDeletes.push({ col, id });
           },
         };
 
@@ -159,6 +163,9 @@ function createTestHarness(options?: {
           const existing = ensureCol(u.col).get(u.id);
           if (!existing) throw new Error(`Missing doc ${u.col}/${u.id}`);
           ensureCol(u.col).set(u.id, { ...existing, ...u.data });
+        }
+        for (const d of stagedDeletes) {
+          ensureCol(d.col).delete(d.id);
         }
         return result;
       });
@@ -888,6 +895,154 @@ test('HTTP Express endpoints enforce bootstrap secret, reserved initial IDs, RBA
       );
       assert.equal(blockedReset.status, 403);
     }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('Security regression: role downgrade revokes admins/{uid} & tokens, stale admins doc rejected, last Super Admin protected', async () => {
+  const { service, collections, authUsers, superAdminUid } = createTestHarness();
+  const rootActor = { uid: superAdminUid, email: 'admin@gr001.internal.glacetor.local' };
+
+  // 1. Last active Super Admin cannot be downgraded or deactivated
+  await assert.rejects(
+    () =>
+      service.updateEmployeeProfile(
+        `emp_${superAdminUid}`,
+        { role: 'Marketing Executive (ME)' },
+        rootActor
+      ),
+    (err: any) =>
+      err instanceof HttpError && err.status === 400 && err.code === 'LAST_SUPER_ADMIN_PROTECTED'
+  );
+  await assert.rejects(
+    () =>
+      service.setEmployeeStatus(`emp_${superAdminUid}`, 'Inactive', {
+        uid: 'other_super_admin_actor',
+        email: 'other@gr000.internal.glacetor.local',
+      }),
+    (err: any) =>
+      err instanceof HttpError && err.status === 400 && err.code === 'LAST_SUPER_ADMIN_PROTECTED'
+  );
+
+  // 2. Promote ME -> Admin -> Super Admin -> Admin -> ME
+  const emp = await service.createEmployeeAtomic(
+    { fullName: 'Manish Sharma', role: 'ME' },
+    rootActor
+  );
+  assert.equal(collections.get('admins')?.get(emp.uid), undefined);
+
+  await service.updateEmployeeProfile(emp.employeeId, { role: 'Admin' }, rootActor);
+  assert.equal(collections.get('admins')?.get(emp.uid)?.role, 'Admin');
+  await assert.rejects(
+    () => service.verifySuperAdminBearer(`Bearer user-token:${emp.uid}`),
+    (err: any) => err instanceof HttpError && err.status === 403
+  );
+
+  const revokedBeforeUpgrade = authUsers.get(emp.uid)?.revokedAt || 0;
+  await service.updateEmployeeProfile(emp.employeeId, { role: 'Super Admin' }, rootActor);
+  assert.equal(collections.get('admins')?.get(emp.uid)?.role, 'Super Admin');
+  assert.ok((authUsers.get(emp.uid)?.revokedAt || 0) >= revokedBeforeUpgrade);
+  const verified = await service.verifySuperAdminBearer(`Bearer user-token:${emp.uid}`);
+  assert.equal(verified.uid, emp.uid);
+
+  // Downgrade Super Admin -> Admin: loses Super Admin access immediately
+  await service.updateEmployeeProfile(emp.employeeId, { role: 'Admin' }, rootActor);
+  assert.equal(collections.get('admins')?.get(emp.uid)?.role, 'Admin');
+  await assert.rejects(
+    () => service.verifySuperAdminBearer(`Bearer user-token:${emp.uid}`),
+    (err: any) => err instanceof HttpError && err.status === 403
+  );
+
+  // Downgrade Admin -> ME: admins/{uid} MUST be deleted atomically
+  await service.updateEmployeeProfile(emp.employeeId, { role: 'ME' }, rootActor);
+  assert.equal(collections.get('admins')?.get(emp.uid), undefined);
+
+  // 3. Stale admins/{uid} with role 'Super Admin' MUST NOT grant access if users/{uid} is downgraded or deleted
+  collections.get('admins')?.set(emp.uid, {
+    uid: emp.uid,
+    email: 'manish@gr001.internal.glacetor.local',
+    role: 'Super Admin',
+  });
+  await assert.rejects(
+    () => service.verifySuperAdminBearer(`Bearer user-token:${emp.uid}`),
+    (err: any) => err instanceof HttpError && err.status === 403
+  );
+
+  collections.get('users')?.delete(emp.uid);
+  await assert.rejects(
+    () => service.verifySuperAdminBearer(`Bearer user-token:${emp.uid}`),
+    (err: any) => err instanceof HttpError && err.status === 403
+  );
+});
+
+test('Security regression: deactivated account does not enumerate via wrong password', async () => {
+  const { service, superAdminUid } = createTestHarness();
+  const actor = { uid: superAdminUid, email: 'admin@gr001.internal.glacetor.local' };
+
+  const emp = await service.createEmployeeAtomic(
+    { fullName: 'Manish Sharma', role: 'ME' },
+    actor
+  );
+  await service.setEmployeeStatus(emp.employeeId, 'Inactive', actor);
+
+  // Wrong password on deactivated account must return generic 401 (never reveal deactivation!)
+  await assert.rejects(
+    () => service.loginWithUsernamePassword('MANISH@GR001', 'WrongPass@2026!'),
+    (err: any) => err instanceof HttpError && err.status === 401
+  );
+
+  // Correct password on deactivated account returns 403
+  await assert.rejects(
+    () => service.loginWithUsernamePassword('MANISH@GR001', emp.temporaryPassword),
+    (err: any) => err instanceof HttpError && err.status === 403
+  );
+});
+
+test('Security regression: spoofed X-Forwarded-For cannot bypass rate limiter and 500 errors stay generic', async () => {
+  const { service, store } = createTestHarness({
+    emptyState: true,
+    bootstrapSetupSecret: 'RateLimitSecret#2026',
+  });
+  const app = createCloudRunApp(service);
+  const server = app.listen(0);
+  const addr = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // 1. Spoofing a different X-Forwarded-For on every attempt MUST still hit 429 on bootstrapLimiter (max 10)
+    const statuses: number[] = [];
+    for (let i = 1; i <= 12; i++) {
+      const res = await fetch(`${baseUrl}/api/auth/bootstrap-super-admin`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': `203.0.113.${i}, 127.0.0.1`,
+        },
+        body: JSON.stringify({
+          fullName: 'Probe User',
+          password: 'WrongPassword@2026!',
+          setupSecret: 'wrong',
+        }),
+      });
+      statuses.push(res.status);
+    }
+    assert.ok(
+      statuses.includes(429),
+      `Expected rate limit 429 even with spoofed X-Forwarded-For headers, got: ${statuses.join(',')}`
+    );
+
+    // 2. Unexpected internal error MUST return generic 500 without leaking raw internal message
+    const originalGetDoc = store.getDoc.bind(store);
+    store.getDoc = async () => {
+      throw new Error('SECRET_INTERNAL_DATABASE_DETAILS_XYZ');
+    };
+    const errRes = await fetch(`${baseUrl}/api/auth/bootstrap-status`);
+    assert.equal(errRes.status, 500);
+    const errBody = (await errRes.json()) as { error?: string };
+    assert.equal(errBody.error, 'Internal server error.');
+    assert.ok(!String(errBody.error).includes('SECRET_INTERNAL_DATABASE_DETAILS_XYZ'));
+    store.getDoc = originalGetDoc;
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

@@ -48,19 +48,16 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedUser() && isUserEnabled() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        (hasUserDoc() && currentUserDoc().role in ['Super Admin', 'Admin'])
+      return isActiveUser() && currentUserDoc().role in ['Super Admin', 'Admin'] && (
+        !exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['Super Admin', 'Admin']
       );
     }
 
     function isSuperAdmin() {
-      return isVerifiedUser() && isUserEnabled() && (
-        (
-          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'Super Admin'
-        ) ||
-        (isActiveUser() && currentUserDoc().role == 'Super Admin')
+      return isActiveUser() && currentUserDoc().role == 'Super Admin' && (
+        !exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'Super Admin'
       );
     }
 
@@ -771,8 +768,8 @@ service cloud.firestore {
           isSuperAdmin() ||
           (
             isAdmin()
-            && existing().role != 'Super Admin'
-            && incoming().role != 'Super Admin'
+            && !(existing().role in ['Super Admin', 'Admin'])
+            && !(incoming().role in ['Super Admin', 'Admin'])
           ) ||
           (
             isActiveUser()
@@ -1087,7 +1084,10 @@ service cloud.firestore {
             && incoming().targetRole == 'Admin'
             && incoming().category in ['Task', 'Attendance', 'Leave', 'Expense', 'Order', 'System']
           ) ||
-          incoming().category == 'Task'
+          (
+            incoming().recipientUid == request.auth.uid
+            && incoming().category == 'Task'
+          )
         );
       allow update: if isValidId(notificationId) && isActiveUser()
         && isValidNotification(incoming())

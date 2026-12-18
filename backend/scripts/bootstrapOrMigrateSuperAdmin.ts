@@ -73,11 +73,15 @@ async function main() {
 
   // Existing Super Admin migration path (preserves legacy uid & employeeCode such as GLC-001)
   const existingAdmin =
-    admins.find((a) => a.data.role === 'Super Admin') ||
-    users.find((u) => u.data.role === 'Super Admin');
+    admins.find((a) => {
+      if (a.data.role !== 'Super Admin') return false;
+      const u = users.find((x) => x.id === a.id);
+      return !u || u.data.isActive !== false;
+    }) ||
+    users.find((u) => u.data.role === 'Super Admin' && u.data.isActive !== false);
 
   if (!existingAdmin) {
-    throw new Error('settings/company already exists, but no Super Admin document was found.');
+    throw new Error('settings/company already exists, but no active Super Admin document was found.');
   }
 
   const uid = existingAdmin.id;
@@ -101,6 +105,11 @@ async function main() {
   const rawUsername =
     process.env.SUPER_ADMIN_USERNAME || generateSuperAdminUsername(displayName);
   const { displayUsername, normalizedKey } = normalizeCompanyUsername(rawUsername);
+  if (/@GR00[12]$/i.test(displayUsername)) {
+    throw new Error(
+      'Super Admin migration cannot consume reserved employee sequence suffixes (@GR001 or @GR002). Use @GR000 (for example ADMIN@GR000).'
+    );
+  }
   const usernameKey = usernameToDocKey(normalizedKey);
 
   console.log('Status: Existing legacy Super Admin found without internal username credentials.');

@@ -10,8 +10,9 @@ function handleRouteError(res: Response, err: unknown): void {
     });
     return;
   }
-  const message = err instanceof Error ? err.message : 'Internal server error.';
-  res.status(500).json({ error: message });
+  // Log full diagnostic error server-side only; never leak stack traces or internal details to clients
+  console.error('[employeeAuthRouter] Unexpected error:', err instanceof Error ? err.message : err);
+  res.status(500).json({ error: 'Internal server error.' });
 }
 
 export function createEmployeeAuthRouter(service: EmployeeService): Router {
@@ -22,6 +23,17 @@ export function createEmployeeAuthRouter(service: EmployeeService): Router {
     maxRequests: 20,
     keyPrefix: 'emp-login',
     message: 'Too many login attempts from this network. Please wait before retrying.',
+  });
+
+  const loginUserLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 12,
+    keyPrefix: 'emp-login-user',
+    keyExtractor: (req) => String((req.body as { username?: unknown } | undefined)?.username || '')
+      .trim()
+      .toUpperCase()
+      .slice(0, 48),
+    message: 'Too many login attempts for this username. Please wait before retrying.',
   });
 
   const passwordChangeLimiter = createRateLimiter({
@@ -68,18 +80,23 @@ export function createEmployeeAuthRouter(service: EmployeeService): Router {
   );
 
   // Public employee username + password login -> returns short-lived Firebase Custom Token
-  router.post('/auth/employee-login', loginLimiter, async (req: Request, res: Response) => {
-    try {
-      const { username, password } = (req.body || {}) as {
-        username?: string;
-        password?: string;
-      };
-      const result = await service.loginWithUsernamePassword(username || '', password || '');
-      res.json(result);
-    } catch (err) {
-      handleRouteError(res, err);
+  router.post(
+    '/auth/employee-login',
+    loginLimiter,
+    loginUserLimiter,
+    async (req: Request, res: Response) => {
+      try {
+        const { username, password } = (req.body || {}) as {
+          username?: string;
+          password?: string;
+        };
+        const result = await service.loginWithUsernamePassword(username || '', password || '');
+        res.json(result);
+      } catch (err) {
+        handleRouteError(res, err);
+      }
     }
-  });
+  );
 
   // Authenticated employee mandatory first-login password change
   router.post(

@@ -1,0 +1,106 @@
+name: Production Quality & Security CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+      - audit/production-hardening
+
+permissions:
+  contents: read
+
+jobs:
+  frontend-and-rules:
+    name: Frontend Build, Types & Firestore Rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: TypeScript type check (frontend & root server)
+        run: npm run lint
+
+      - name: Frontend production build (Vite + PWA)
+        run: npm run build
+
+      - name: Validate Firestore security rules (ESLint)
+        run: npx eslint firestore.rules
+
+      - name: Dependency audit (root)
+        continue-on-error: true
+        run: npm audit --audit-level=high
+
+  backend-tests:
+    name: Backend Build, Unit & Regression Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: TypeScript type check (backend)
+        run: npm run lint
+
+      - name: Build backend
+        run: npm run build
+
+      - name: Run unit & security regression tests
+        run: npm test
+
+      - name: Dependency audit (backend)
+        continue-on-error: true
+        run: npm audit --audit-level=high
+
+  firestore-emulator-check:
+    name: Firestore Emulator Rules Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 21 (required by Firebase Emulator Suite)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Firebase CLI
+        run: npm install --no-save firebase-tools
+
+      - name: Boot Firestore emulator & verify rules compile
+        run: npx firebase emulators:exec --only firestore --project ethereal-anthem-x53bd "echo Firestore rules loaded and verified in emulator"
