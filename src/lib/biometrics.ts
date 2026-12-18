@@ -217,7 +217,7 @@ export async function enrollDeviceBiometrics(
         },
         user: {
           id: userIdBytes,
-          name: user.email,
+          name: user.username || user.email,
           displayName: user.displayName,
         },
         pubKeyCredParams: [
@@ -252,7 +252,7 @@ export async function enrollDeviceBiometrics(
     id: credentialId,
     credentialId,
     userId: user.uid,
-    email: user.email,
+    email: user.username || user.email,
     displayName: user.displayName.slice(0, 120),
     deviceLabel: deviceLabel.slice(0, 120),
     isActive: true,
@@ -263,7 +263,7 @@ export async function enrollDeviceBiometrics(
   const binding: LocalBiometricBinding = {
     credentialId,
     userId: user.uid,
-    email: user.email,
+    email: user.username || user.email,
     displayName: user.displayName,
     role: user.role,
     deviceLabel,

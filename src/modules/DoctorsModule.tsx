@@ -246,7 +246,6 @@ export const DoctorsModule: React.FC<DoctorsModuleProps> = ({
         assignedEmployeeUid: assignee.uid,
         assignedEmployeeName: assignee.name.slice(0, 120),
         totalCalls: 0,
-        isDemo: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -327,7 +326,6 @@ export const DoctorsModule: React.FC<DoctorsModuleProps> = ({
             assignedEmployeeUid: assignee.uid,
             assignedEmployeeName: assignee.name.slice(0, 120),
             totalCalls: 0,
-            isDemo: false,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -504,7 +502,6 @@ export const DoctorsModule: React.FC<DoctorsModuleProps> = ({
             }
           : {}),
         ...(cleanLocationName ? { locationName: cleanLocationName } : {}),
-        isDemo: false,
         createdAt: serverTimestamp(),
       });
 

@@ -578,8 +578,8 @@ const GoogleLiveMapInner: React.FC<GoogleLiveMapInnerProps> = ({
           const loc = cluster.items[0];
           const isSelectedRoute = Boolean(routeUserId && loc.userId === routeUserId);
           if (zoom < 12 && !isSelectedRoute) return null;
-          const isLive = loc.trackingActive && !loc.isDemo && loc.status !== 'Checked Out';
-          const color = isLive ? '#15803D' : loc.isDemo ? '#64748B' : '#0F2744';
+          const isLive = loc.trackingActive && loc.status !== 'Checked Out';
+          const color = isLive ? '#15803D' : '#0F2744';
           return (
             <Circle
               key={`acc_${loc.userId}`}
@@ -599,16 +599,12 @@ const GoogleLiveMapInner: React.FC<GoogleLiveMapInnerProps> = ({
         clusterResult.clusters.map((cluster) => {
           if (cluster.count === 1) {
             const loc = cluster.items[0];
-            const isLive = loc.trackingActive && !loc.isDemo && loc.status !== 'Checked Out';
+            const isLive = loc.trackingActive && loc.status !== 'Checked Out';
             const isSelectedRoute = Boolean(routeUserId && loc.userId === routeUserId);
             const isFocusedEmp = Boolean(
               focusedEmployeeUid && loc.userId === focusedEmployeeUid
             );
-            const bgColor = isLive
-              ? '#15803D'
-              : loc.isDemo
-              ? '#64748B'
-              : '#0F2744';
+            const bgColor = isLive ? '#15803D' : '#0F2744';
             const zIdx = isFocusedEmp ? 800 : isSelectedRoute ? 500 : isLive ? 250 : 120;
 
             return (
@@ -652,12 +648,7 @@ const GoogleLiveMapInner: React.FC<GoogleLiveMapInnerProps> = ({
           }
 
           const sizePx = cluster.count >= 50 ? 48 : cluster.count >= 10 ? 42 : 36;
-          const bgColor =
-            cluster.liveCount > 0
-              ? '#0F2744'
-              : cluster.demoCount === cluster.count
-              ? '#475569'
-              : '#1E293B';
+          const bgColor = cluster.liveCount > 0 ? '#0F2744' : '#1E293B';
           const borderAccent = cluster.liveCount > 0 ? '#15803D' : '#CBD5E1';
 
           return (
@@ -722,18 +713,15 @@ const GoogleLiveMapInner: React.FC<GoogleLiveMapInnerProps> = ({
               <div
                 className={`font-semibold ${
                   selectedInfo.loc.trackingActive &&
-                  !selectedInfo.loc.isDemo &&
                   selectedInfo.loc.status !== 'Checked Out'
                     ? 'text-[#15803D]'
                     : 'text-slate-700'
                 }`}
               >
                 {selectedInfo.loc.trackingActive &&
-                !selectedInfo.loc.isDemo &&
                 selectedInfo.loc.status !== 'Checked Out'
                   ? '● LIVE GPS'
                   : selectedInfo.loc.status}
-                {selectedInfo.loc.isDemo ? ' (Sample Demo)' : ''}
               </div>
               {selectedInfo.loc.customerName && (
                 <div>Place/Call: {selectedInfo.loc.customerName}</div>
@@ -767,7 +755,7 @@ const GoogleLiveMapInner: React.FC<GoogleLiveMapInnerProps> = ({
               </div>
               <div className="max-h-[210px] overflow-y-auto divide-y divide-slate-100">
                 {selectedInfo.cluster.items.slice(0, 30).map((emp) => {
-                  const isLive = emp.trackingActive && !emp.isDemo;
+                  const isLive = emp.trackingActive;
                   return (
                     <div
                       key={emp.userId}

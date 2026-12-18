@@ -21,13 +21,12 @@ import {
   MapPin,
   Plus,
   Search,
-  Shield,
   UserCheck,
   UserX,
   X,
 } from 'lucide-react';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { emailToKey, formatTimestamp, todayIsoDate } from '../lib/utils';
+import { formatTimestamp } from '../lib/utils';
 import { logActivity } from '../lib/erpActions';
 import {
   adminCreateEmployee,
@@ -40,7 +39,6 @@ import {
   ASSIGNABLE_ROLES,
   AssignableRole,
   EMPLOYEE_POST_OPTIONS,
-  FIELD_EMPLOYEE_POST_OPTIONS,
   getDefaultDepartmentForRole,
   getDefaultPostForRole,
   getRoleDisplayLabel,
@@ -79,7 +77,6 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [pendingPosts, setPendingPosts] = useState<Record<string, string>>({});
 
   // One-time credential reveal & password reset modals
   const [issuedCredentials, setIssuedCredentials] = useState<{
@@ -263,8 +260,8 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
     const cleanDesignation = (designation.trim() || getDefaultPostForRole(role)).slice(0, 80);
 
     if (!editingEmp) {
-      if (!fullName.trim() || !username.trim()) {
-        setError('Full name and company username (e.g. MANISH@GR001) are required.');
+      if (!fullName.trim()) {
+        setError('Employee full name is required.');
         return;
       }
       setSaving(true);
@@ -272,7 +269,7 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
         const idToken = await fbUser.getIdToken();
         const created = await adminCreateEmployee(idToken, {
           fullName: fullName.trim(),
-          username: username.trim().toUpperCase(),
+          ...(username.trim() ? { username: username.trim().toUpperCase() } : {}),
           role,
           department: department.trim() || 'Marketing',
           designation: cleanDesignation,
@@ -339,7 +336,6 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
         });
       } else {
         const cleanEmail = email.trim().toLowerCase();
-        const inviteKey = emailToKey(cleanEmail);
         const batch = writeBatch(db);
         batch.update(doc(db, 'employees', empId), {
           employeeCode: editingEmp.employeeCode,
@@ -358,20 +354,8 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
           updatedAt: serverTimestamp(),
         });
 
-        batch.set(doc(db, 'invites', inviteKey), {
-          email: cleanEmail,
-          role,
-          employeeId: empId,
-          fullName: fullName.trim(),
-          department: department.trim(),
-          designation: cleanDesignation,
-          territory: territory.trim(),
-          phone: phone.trim(),
-          createdAt: serverTimestamp(),
-        });
-
         const linkedUser = users.find(
-          (u) => u.uid === editingEmp.uid || u.email.toLowerCase() === cleanEmail
+          (u) => u.uid === editingEmp.uid || (cleanEmail && u.email.toLowerCase() === cleanEmail)
         );
         if (linkedUser) {
           batch.update(doc(db, 'users', linkedUser.uid), {
@@ -513,59 +497,6 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
     }
   };
 
-  const assignPendingUser = async (
-    pendingUser: UserAccount,
-    assignedRole: AssignableRole,
-    chosenPost?: string
-  ) => {
-    const empId = `emp_${pendingUser.uid}`;
-    const inviteKey = emailToKey(pendingUser.email);
-    const finalPost = (chosenPost || getDefaultPostForRole(assignedRole)).trim().slice(0, 80);
-    const finalDept = getDefaultDepartmentForRole(assignedRole);
-    try {
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'users', pendingUser.uid), {
-        role: assignedRole,
-        department: finalDept,
-        designation: finalPost,
-        isActive: true,
-        employeeId: empId,
-        updatedAt: serverTimestamp(),
-      });
-      batch.set(doc(db, 'employees', empId), {
-        id: empId,
-        uid: pendingUser.uid,
-        employeeCode: `GLC-${Math.floor(200 + Math.random() * 799)}`,
-        fullName: pendingUser.displayName,
-        email: pendingUser.email.toLowerCase(),
-        role: assignedRole,
-        department: finalDept,
-        designation: finalPost,
-        status: 'Active',
-        joiningDate: todayIsoDate(),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      batch.set(doc(db, 'invites', inviteKey), {
-        email: pendingUser.email.toLowerCase(),
-        role: assignedRole,
-        employeeId: empId,
-        fullName: pendingUser.displayName,
-        department: finalDept,
-        designation: finalPost,
-        createdAt: serverTimestamp(),
-      });
-      await batch.commit();
-      setSuccess(
-        `Assigned ${pendingUser.displayName} as ${assignedRole} (${finalPost}).`
-      );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `users/${pendingUser.uid}`);
-    }
-  };
-
-  const pendingUsers = users.filter((u) => u.role === 'Pending');
-
   const availablePosts = useMemo(() => {
     const set = new Set<string>(EMPLOYEE_POST_OPTIONS);
     employees.forEach((e) => {
@@ -700,79 +631,6 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
       {success && (
         <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">
           {success}
-        </div>
-      )}
-
-      {/* Pending Self-Registered Users awaiting Role Assignment */}
-      {canManageAdminRoles && pendingUsers.length > 0 && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-          <div className="flex items-center gap-2 text-xs font-semibold text-amber-900 mb-2">
-            <Shield className="w-4 h-4" />
-            Pending Access Requests ({pendingUsers.length})
-          </div>
-          <div className="space-y-2">
-            {pendingUsers.map((pu) => {
-              const selectedPost =
-                pendingPosts[pu.uid] || 'Marketing Executive (ME)';
-              return (
-                <div
-                  key={pu.uid}
-                  className="bg-white border border-amber-200 rounded-lg p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs"
-                >
-                  <div>
-                    <span className="font-semibold text-slate-900">{pu.displayName}</span>
-                    <span className="text-slate-500 ml-2">{pu.email}</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <select
-                      value={selectedPost}
-                      onChange={(e) =>
-                        setPendingPosts((prev) => ({
-                          ...prev,
-                          [pu.uid]: e.target.value,
-                        }))
-                      }
-                      aria-label="Employee Post"
-                      className="px-2 py-1.5 text-xs border border-slate-300 rounded-md bg-slate-50 text-slate-800"
-                    >
-                      {FIELD_EMPLOYEE_POST_OPTIONS.map((p) => (
-                        <option key={p} value={p}>
-                          Post: {p}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        assignPendingUser(pu, 'Marketing Executive (ME)', selectedPost)
-                      }
-                      className="px-2.5 py-1.5 bg-[#15803D] text-white rounded-md hover:bg-[#166534] font-medium"
-                    >
-                      Approve as ME
-                    </button>
-                    {(
-                      [
-                        'Area Sales Manager (ASM)',
-                        'Regional Sales Manager (RSM)',
-                        'Zonal Sales Manager (ZSM)',
-                        'Stock Manager',
-                        'Distributor',
-                      ] as const
-                    ).map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => assignPendingUser(pu, r)}
-                        className="px-2.5 py-1.5 bg-[#0F2744] text-white rounded-md hover:bg-[#16355C] font-medium"
-                      >
-                        {r}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
         </div>
       )}
 
@@ -938,11 +796,6 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
                         <td className="px-4 py-3">
                           <div className="font-semibold text-slate-900">
                             {emp.fullName}
-                            {emp.isDemo && (
-                              <span className="ml-1.5 text-[10px] font-mono text-slate-400">
-                                (Demo)
-                              </span>
-                            )}
                             {emp.mustChangePassword && (
                               <span className="ml-1.5 text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
                                 First Login Pending
@@ -1132,14 +985,14 @@ export const EmployeesModule: React.FC<EmployeesModuleProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Company Username (Used for Login)
+                      Company Username (Blank = Auto NAME@GRNNN)
                     </label>
                     <input
                       type="text"
-                      required
+                      autoCapitalize="characters"
                       value={username}
                       onChange={(e) => setUsername(e.target.value.toUpperCase())}
-                      placeholder="MANISH@GR001"
+                      placeholder="AUTO (or e.g. MANISH@GR001)"
                       className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
                     />
                   </div>

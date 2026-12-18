@@ -588,6 +588,40 @@
     z-index: 400;
   }
 
+  .container {
+    width: 100%;
+  }
+
+  @media (min-width: 40rem) {
+    .container {
+      max-width: 40rem;
+    }
+  }
+
+  @media (min-width: 48rem) {
+    .container {
+      max-width: 48rem;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .container {
+      max-width: 64rem;
+    }
+  }
+
+  @media (min-width: 80rem) {
+    .container {
+      max-width: 80rem;
+    }
+  }
+
+  @media (min-width: 96rem) {
+    .container {
+      max-width: 96rem;
+    }
+  }
+
   .mx-auto {
     margin-inline: auto;
   }
@@ -604,8 +638,16 @@
     margin-top: var(--spacing);
   }
 
+  .mt-1\.5 {
+    margin-top: calc(var(--spacing) * 1.5);
+  }
+
   .mt-2 {
     margin-top: calc(var(--spacing) * 2);
+  }
+
+  .mt-2\.5 {
+    margin-top: calc(var(--spacing) * 2.5);
   }
 
   .mt-3 {
@@ -1613,10 +1655,6 @@
     border-color: var(--color-slate-300);
   }
 
-  .border-slate-800 {
-    border-color: var(--color-slate-800);
-  }
-
   .border-slate-800\/40 {
     border-color: #1d293d66;
   }
@@ -1757,6 +1795,10 @@
 
   .bg-amber-600 {
     background-color: var(--color-amber-600);
+  }
+
+  .bg-amber-700 {
+    background-color: var(--color-amber-700);
   }
 
   .bg-blue-50 {
@@ -2602,6 +2644,10 @@
     color: var(--color-white);
   }
 
+  .lowercase {
+    text-transform: lowercase;
+  }
+
   .uppercase {
     text-transform: uppercase;
   }
@@ -2780,6 +2826,11 @@
     transition-duration: .2s;
   }
 
+  .select-all {
+    -webkit-user-select: all;
+    user-select: all;
+  }
+
   @media (hover: hover) {
     :is(:where(.group):hover .group-hover\:bg-\[\#1e4370\]) {
       background-color: #1e4370;
@@ -2859,6 +2910,10 @@
 
     .hover\:bg-amber-200:hover {
       background-color: var(--color-amber-200);
+    }
+
+    .hover\:bg-amber-800:hover {
+      background-color: var(--color-amber-800);
     }
 
     .hover\:bg-emerald-50:hover {
@@ -2961,6 +3016,10 @@
 
     .hover\:text-\[\#0F2744\]:hover {
       color: #0f2744;
+    }
+
+    .hover\:text-amber-700:hover {
+      color: var(--color-amber-700);
     }
 
     .hover\:text-amber-800:hover {

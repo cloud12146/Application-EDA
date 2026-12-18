@@ -606,7 +606,6 @@ export async function commitCsvInventoryImport(params: {
           performedByUid: params.performedByUid,
           performedByName: params.performedByName.slice(0, 120),
           approvedByUid: params.performedByUid,
-          isDemo: false,
           createdAt: serverTimestamp(),
         });
       });
@@ -637,7 +636,6 @@ export async function commitCsvInventoryImport(params: {
           minStockLevel: plan.minStockLevel ?? 50,
           damagedStock: 0,
           warehouse: plan.warehouse,
-          isDemo: false,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });

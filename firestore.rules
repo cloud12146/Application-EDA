@@ -23,27 +23,12 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function emailToKey(email) {
-      return email.lower().replace('[^a-z0-9_\\-]', '_');
-    }
-
     function incoming() {
       return request.resource.data;
     }
 
     function existing() {
       return resource.data;
-    }
-
-    function isBootstrapOwner() {
-      return isVerifiedUser() && request.auth.token.email == 'dp7037506@gmail.com';
-    }
-
-    function isAdmin() {
-      return isVerifiedUser() && (
-        isBootstrapOwner() ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
     }
 
     function hasUserDoc() {
@@ -54,13 +39,23 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    function isUserEnabled() {
+      return !hasUserDoc() || currentUserDoc().isActive == true;
+    }
+
     function isActiveUser() {
-      return hasUserDoc() && currentUserDoc().isActive == true && currentUserDoc().role != 'Pending';
+      return hasUserDoc() && currentUserDoc().isActive == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && isUserEnabled() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (hasUserDoc() && currentUserDoc().role in ['Super Admin', 'Admin'])
+      );
     }
 
     function isSuperAdmin() {
-      return isVerifiedUser() && (
-        isBootstrapOwner() ||
+      return isVerifiedUser() && isUserEnabled() && (
         (
           exists(/databases/$(database)/documents/admins/$(request.auth.uid))
           && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'Super Admin'
@@ -113,7 +108,7 @@ service cloud.firestore {
         && isValidId(data.uid)
         && isNonEmptyStr(data.email, 254)
         && isNonEmptyStr(data.displayName, 120)
-        && data.role in ['Super Admin', 'Admin', 'Zonal Sales Manager (ZSM)', 'Regional Sales Manager (RSM)', 'Area Sales Manager (ASM)', 'Marketing Executive (ME)', 'Zonal Sales Manager', 'Area Sales Manager', 'RSM (Zonal Sales Manager)', 'Manager', 'Field Sales Employee', 'Stock Manager', 'Distributor', 'Pending']
+        && data.role in ['Super Admin', 'Admin', 'Zonal Sales Manager (ZSM)', 'Regional Sales Manager (RSM)', 'Area Sales Manager (ASM)', 'Marketing Executive (ME)', 'Zonal Sales Manager', 'Area Sales Manager', 'RSM (Zonal Sales Manager)', 'Manager', 'Field Sales Employee', 'Stock Manager', 'Distributor']
         && data.isActive is bool
         && isOptStr(data, 'employeeId', 128)
         && isOptStr(data, 'phone', 32)
@@ -123,7 +118,7 @@ service cloud.firestore {
         && isOptBool(data, 'fcmEnabled')
         && isOptStr(data, 'username', 64)
         && isOptBool(data, 'mustChangePassword')
-        && (!('authMethod' in data) || data.authMethod in ['google', 'email_password', 'internal_username'])
+        && (!('authMethod' in data) || data.authMethod == 'internal_username')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -136,20 +131,6 @@ service cloud.firestore {
         && data.role in ['Super Admin', 'Admin']
         && isOptStr(data, 'grantedBy', 128)
         && data.grantedAt is timestamp;
-    }
-
-    function isValidInvite(data) {
-      return data.keys().hasAll(['email', 'role', 'fullName', 'department', 'createdAt'])
-        && data.keys().hasOnly(['email', 'role', 'employeeId', 'fullName', 'department', 'designation', 'territory', 'phone', 'createdAt'])
-        && isNonEmptyStr(data.email, 254)
-        && data.role in ['Super Admin', 'Admin', 'Zonal Sales Manager (ZSM)', 'Regional Sales Manager (RSM)', 'Area Sales Manager (ASM)', 'Marketing Executive (ME)', 'Zonal Sales Manager', 'Area Sales Manager', 'RSM (Zonal Sales Manager)', 'Manager', 'Field Sales Employee', 'Stock Manager', 'Distributor']
-        && isNonEmptyStr(data.fullName, 120)
-        && isNonEmptyStr(data.department, 80)
-        && isOptStr(data, 'employeeId', 128)
-        && isOptStr(data, 'designation', 80)
-        && isOptStr(data, 'territory', 120)
-        && isOptStr(data, 'phone', 32)
-        && data.createdAt is timestamp;
     }
 
     function isValidEmployee(data) {
@@ -744,22 +725,13 @@ service cloud.firestore {
       allow get: if isValidId(docId) && isSignedIn();
     }
 
-    // 1. Settings & First-Admin Bootstrap Lock
+    // 1. Settings (First-time bootstrap performed exclusively via backend Admin SDK)
     match /settings/{settingId} {
       allow get: if isValidId(settingId) && isSignedIn();
-      allow list: if isVerifiedUser();
-      allow create: if isValidId(settingId) && isVerifiedUser()
+      allow list: if isVerifiedUser() && isActiveUser();
+      allow create: if isValidId(settingId) && isSuperAdmin()
         && isValidCompanySettings(incoming())
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin() ||
-          (
-            settingId == 'company'
-            && !exists(/databases/$(database)/documents/settings/company)
-            && incoming().ownerUid == request.auth.uid
-            && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
-          )
-        );
+        && incoming().updatedAt == request.time;
       allow update: if isValidId(settingId) && isAdmin()
         && isValidCompanySettings(incoming())
         && incoming().ownerUid == existing().ownerUid
@@ -767,114 +739,73 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 2. Admins Registry
+    // 2. Admins Registry (Manageable exclusively by Super Admin / backend Admin SDK)
     match /admins/{userId} {
       allow get: if isValidId(userId) && isVerifiedUser() && (userId == request.auth.uid || isAdmin());
       allow list: if isAdmin();
-      allow create: if isValidId(userId) && isVerifiedUser()
+      allow create: if isValidId(userId) && isSuperAdmin()
         && isValidAdminRecord(incoming())
         && incoming().uid == userId
-        && incoming().grantedAt == request.time
-        && (
-          isAdmin() ||
-          (userId == request.auth.uid && isBootstrapOwner()) ||
-          (
-            userId == request.auth.uid
-            && !exists(/databases/$(database)/documents/settings/company)
-            && existsAfter(/databases/$(database)/documents/settings/company)
-          )
-        );
-      allow update: if isValidId(userId) && isAdmin()
+        && incoming().grantedAt == request.time;
+      allow update: if isValidId(userId) && isSuperAdmin()
         && isValidAdminRecord(incoming())
         && incoming().uid == existing().uid;
-      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+      allow delete: if isValidId(userId) && isSuperAdmin() && userId != request.auth.uid;
     }
 
-    // 3. Users (PII isolated to owner or Admin/Manager; invited roles verified server-side)
+    // 3. Users (Provisioned exclusively by Super Admin / backend Admin SDK; no self-signup)
     match /users/{userId} {
       allow get: if isValidId(userId) && isVerifiedUser() && (userId == request.auth.uid || isManagerOrAdmin());
       allow list: if isVerifiedUser() && (resource.data.uid == request.auth.uid || isManagerOrAdmin());
-      allow create: if isValidId(userId) && isVerifiedUser()
+      allow create: if isValidId(userId) && isSuperAdmin()
         && isValidUserAccount(incoming())
+        && incoming().uid == userId
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin() ||
-          (
-            userId == request.auth.uid
-            && incoming().uid == request.auth.uid
-            && (
-              (isBootstrapOwner() && incoming().role == 'Super Admin') ||
-              (
-                !exists(/databases/$(database)/documents/settings/company)
-                && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
-                && incoming().role == 'Super Admin'
-              ) ||
-              (
-                exists(/databases/$(database)/documents/invites/$(emailToKey(request.auth.token.email)))
-                && incoming().role == get(/databases/$(database)/documents/invites/$(emailToKey(request.auth.token.email))).data.role
-                && incoming().role != 'Super Admin'
-                && incoming().role != 'Admin'
-                && incoming().isActive == true
-              ) ||
-              (
-                incoming().role == 'Pending'
-                && incoming().isActive == true
-              )
-            )
-          )
-        );
+        && incoming().updatedAt == request.time;
       allow update: if isValidId(userId) && isVerifiedUser()
         && isValidUserAccount(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isSuperAdmin() ||
           (
-            userId == request.auth.uid
+            isAdmin()
+            && existing().role != 'Super Admin'
+            && incoming().role != 'Super Admin'
+          ) ||
+          (
+            isActiveUser()
+            && userId == request.auth.uid
             && incoming().role == existing().role
             && incoming().isActive == existing().isActive
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'fcmEnabled', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(userId) && isAdmin();
+      allow delete: if isValidId(userId) && isSuperAdmin() && userId != request.auth.uid;
     }
 
-    // 4. Invites (Pre-assigned roles by email key, writable only by Admin)
+    // 4. Invites (Legacy email invite collection disabled in username-only production auth)
     match /invites/{emailKey} {
-      allow get: if isValidId(emailKey) && isVerifiedUser();
-      allow list: if isManagerOrAdmin() || (isVerifiedUser() && resource.data.email == request.auth.token.email);
-      allow create, update: if isValidId(emailKey) && isAdmin()
-        && isValidInvite(incoming())
-        && incoming().createdAt == request.time;
-      allow delete: if isValidId(emailKey) && isAdmin();
+      allow read, write: if false;
     }
 
-    // 5. Employees (PII isolated; permanent employeeCode & username immutable)
+    // 5. Employees (PII isolated; permanent employeeCode & username immutable; managed by Super Admin / backend)
     match /employees/{employeeId} {
       allow get: if isValidId(employeeId) && isVerifiedUser()
-        && (isManagerOrAdmin() || existing().uid == request.auth.uid || existing().email == request.auth.token.email);
+        && (isManagerOrAdmin() || existing().uid == request.auth.uid);
       allow list: if isVerifiedUser()
-        && (isManagerOrAdmin() || resource.data.uid == request.auth.uid || resource.data.email == request.auth.token.email);
+        && (isManagerOrAdmin() || resource.data.uid == request.auth.uid);
       allow create: if isValidId(employeeId) && isSuperAdmin()
         && isValidEmployee(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(employeeId) && isVerifiedUser()
+      allow update: if isValidId(employeeId) && isSuperAdmin()
         && isValidEmployee(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().employeeCode == existing().employeeCode
         && (!('username' in existing()) || incoming().username == existing().username)
-        && incoming().updatedAt == request.time
-        && (
-          isSuperAdmin() ||
-          (
-            existing().email == request.auth.token.email
-            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])
-            && incoming().uid == request.auth.uid
-          )
-        );
+        && incoming().updatedAt == request.time;
       allow delete: if isValidId(employeeId) && isSuperAdmin();
     }
 
@@ -1125,9 +1056,9 @@ service cloud.firestore {
     // 18. Distributors
     match /distributors/{distributorId} {
       allow get: if isValidId(distributorId) && isActiveUser()
-        && (isManagerOrAdmin() || isStockAuthorized() || existing().uid == request.auth.uid || existing().email == request.auth.token.email);
+        && (isManagerOrAdmin() || isStockAuthorized() || existing().uid == request.auth.uid);
       allow list: if isActiveUser()
-        && (isManagerOrAdmin() || isStockAuthorized() || resource.data.uid == request.auth.uid || resource.data.email == request.auth.token.email);
+        && (isManagerOrAdmin() || isStockAuthorized() || resource.data.uid == request.auth.uid);
       allow create: if isValidId(distributorId) && isAdmin()
         && isValidDistributor(incoming())
         && incoming().createdAt == request.time
@@ -1147,7 +1078,17 @@ service cloud.firestore {
         && (isManagerOrAdmin() || resource.data.recipientUid == request.auth.uid || resource.data.recipientUid == 'ALL');
       allow create: if isValidId(notificationId) && isActiveUser()
         && isValidNotification(incoming())
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (
+          isManagerOrAdmin() ||
+          isStockAuthorized() ||
+          (
+            incoming().recipientUid == 'ALL'
+            && incoming().targetRole == 'Admin'
+            && incoming().category in ['Task', 'Attendance', 'Leave', 'Expense', 'Order', 'System']
+          ) ||
+          incoming().category == 'Task'
+        );
       allow update: if isValidId(notificationId) && isActiveUser()
         && isValidNotification(incoming())
         && incoming().createdAt == existing().createdAt

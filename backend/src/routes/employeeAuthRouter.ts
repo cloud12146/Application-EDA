@@ -36,6 +36,37 @@ export function createEmployeeAuthRouter(service: EmployeeService): Router {
     keyPrefix: 'admin-emp-write',
   });
 
+  const bootstrapLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 10,
+    keyPrefix: 'bootstrap-super-admin',
+    message: 'Too many bootstrap attempts. Please wait before retrying.',
+  });
+
+  // Public read-only status check: reveals only whether first-time Super Admin setup is required
+  router.get('/auth/bootstrap-status', async (_req: Request, res: Response) => {
+    try {
+      const status = await service.getBootstrapStatus();
+      res.json(status);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  });
+
+  // Atomic one-time Super Admin bootstrap (locked permanently once initialized)
+  router.post(
+    '/auth/bootstrap-super-admin',
+    bootstrapLimiter,
+    async (req: Request, res: Response) => {
+      try {
+        const result = await service.bootstrapSuperAdmin(req.body || {});
+        res.status(201).json(result);
+      } catch (err) {
+        handleRouteError(res, err);
+      }
+    }
+  );
+
   // Public employee username + password login -> returns short-lived Firebase Custom Token
   router.post('/auth/employee-login', loginLimiter, async (req: Request, res: Response) => {
     try {

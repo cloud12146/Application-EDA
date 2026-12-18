@@ -8,7 +8,7 @@
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "format": "email", "maxLength": 254 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "role": { "type": "string", "enum": ["Super Admin", "Admin", "Zonal Sales Manager (ZSM)", "Regional Sales Manager (RSM)", "Area Sales Manager (ASM)", "Marketing Executive (ME)", "Zonal Sales Manager", "Area Sales Manager", "RSM (Zonal Sales Manager)", "Manager", "Field Sales Employee", "Stock Manager", "Distributor", "Pending"] },
+        "role": { "type": "string", "enum": ["Super Admin", "Admin", "Zonal Sales Manager (ZSM)", "Regional Sales Manager (RSM)", "Area Sales Manager (ASM)", "Marketing Executive (ME)", "Zonal Sales Manager", "Area Sales Manager", "RSM (Zonal Sales Manager)", "Manager", "Field Sales Employee", "Stock Manager", "Distributor"] },
         "employeeId": { "type": "string", "maxLength": 128 },
         "isActive": { "type": "boolean" },
         "phone": { "type": "string", "maxLength": 32 },
@@ -18,7 +18,7 @@
         "fcmEnabled": { "type": "boolean" },
         "username": { "type": "string", "maxLength": 64 },
         "mustChangePassword": { "type": "boolean" },
-        "authMethod": { "type": "string", "enum": ["google", "email_password", "internal_username"] },
+        "authMethod": { "type": "string", "enum": ["internal_username"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -60,7 +60,7 @@
         "joiningDate": { "type": "string", "maxLength": 32 },
         "username": { "type": "string", "maxLength": 64 },
         "mustChangePassword": { "type": "boolean" },
-        "authMethod": { "type": "string", "enum": ["google", "email_password", "internal_username"] },
+        "authMethod": { "type": "string", "enum": ["internal_username"] },
         "isDemo": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

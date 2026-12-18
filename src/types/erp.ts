@@ -11,8 +11,7 @@ export type UserRole =
   | 'Manager'
   | 'Field Sales Employee'
   | 'Stock Manager'
-  | 'Distributor'
-  | 'Pending';
+  | 'Distributor';
 
 export type AdminTab =
   | 'dashboard'
@@ -68,7 +67,7 @@ export interface UserAccount {
   fcmEnabled?: boolean;
   username?: string;
   mustChangePassword?: boolean;
-  authMethod?: 'google' | 'email_password' | 'internal_username';
+  authMethod?: 'internal_username';
   createdAt: any;
   updatedAt: any;
 }
@@ -80,7 +79,7 @@ export interface Employee {
   fullName: string;
   email: string;
   phone?: string;
-  role: Exclude<UserRole, 'Pending'>;
+  role: UserRole;
   department: string;
   designation?: string;
   territory?: string;
@@ -92,8 +91,7 @@ export interface Employee {
   joiningDate?: string;
   username?: string;
   mustChangePassword?: boolean;
-  authMethod?: 'google' | 'email_password' | 'internal_username';
-  isDemo?: boolean;
+  authMethod?: 'internal_username';
   createdAt: any;
   updatedAt: any;
 }
@@ -134,7 +132,6 @@ export interface AttendanceRecord {
   locationLabel?: string;
   correctedBy?: string;
   correctionReason?: string;
-  isDemo?: boolean;
   createdAt: any;
   updatedAt: any;
 }
@@ -150,7 +147,6 @@ export interface LeaveRequest {
   status: 'Pending' | 'Approved' | 'Rejected';
   reviewedBy?: string;
   reviewRemarks?: string;
-  isDemo?: boolean;
   createdAt: any;
   updatedAt: any;
 }
@@ -170,7 +166,6 @@ export interface LocationPing {
   withinGeofence?: boolean;
   note?: string;
   recordedAt: any;
-  isDemo?: boolean;
 }
 
 export type TaskCategory =
@@ -216,7 +211,6 @@ export interface TaskItem {
   adminRemarks?: string;
   rejectionReason?: string;
   createdByUid: string;
-  isDemo?: boolean;
   createdAt: any;
   updatedAt: any;
 }
@@ -244,7 +238,6 @@ export interface ActivityLog {
   details: string;
   lat?: number;
   lng?: number;
-  isDemo?: boolean;
   createdAt: any;
 }
 
@@ -266,7 +259,6 @@ export interface Product {
   damagedStock?: number;
   warehouse?: string;
   imageUrl?: string;
-  isDemo?: boolean;
   createdAt: any;
   updatedAt: any;
 }
@@ -300,7 +292,6 @@ export interface StockMovement {
   performedByUid: string;
   performedByName: string;
   approvedByUid?: string;
-  isDemo?: boolean;
   createdAt: any;
 }
 
@@ -316,7 +307,6 @@ export interface StockAllocation {
   allocatedQty: number;
   soldQty: number;
   remainingQty: number;
-  isDemo?: boolean;
   updatedAt: any;
 }
 
@@ -333,7 +323,6 @@ export interface Customer {
   lat?: number;
   lng?: number;
   outstandingBalance?: number;
-  isDemo?: boolean;
   createdAt: any;
   updatedAt: any;
 }
@@ -378,7 +367,6 @@ export interface SalesOrder {
   paymentStatus: PaymentStatus;
   orderType: 'Customer Sale' | 'Distributor Purchase';
   notes?: string;
-  isDemo?: boolean;
   createdAt: any;
   updatedAt: any;
 }
@@ -396,7 +384,6 @@ export interface PaymentRecord {
   collectedByName: string;
   paymentDate: string;
   notes?: string;
-  isDemo?: boolean;
   createdAt: any;
 }
 
@@ -413,7 +400,6 @@ export interface Distributor {
   creditLimit?: number;
   outstandingAmount?: number;
   status: 'Active' | 'Suspended';
-  isDemo?: boolean;
   createdAt: any;
   updatedAt: any;
 }
@@ -443,7 +429,6 @@ export interface CompanySettings {
   lowStockDefault?: number;
   expiryAlertDays?: number;
   currencySymbol?: string;
-  demoDataSeeded?: boolean;
   updatedAt: any;
 }
 
@@ -474,7 +459,6 @@ export interface TourPlanEntry {
   approvalStatus: TourApprovalStatus;
   adminRemarks?: string;
   createdByUid: string;
-  isDemo?: boolean;
   createdAt: any;
   updatedAt: any;
 }
@@ -508,7 +492,6 @@ export interface Doctor {
   lastCallLat?: number;
   lastCallLng?: number;
   lastCallLocation?: string;
-  isDemo?: boolean;
   createdAt: any;
   updatedAt: any;
 }
@@ -532,7 +515,6 @@ export interface DoctorCallRecord {
   lng?: number;
   accuracy?: number;
   locationName?: string;
-  isDemo?: boolean;
   createdAt: any;
 }
 
@@ -597,7 +579,6 @@ export interface ExpenseClaim {
   reviewedByName?: string;
   reviewRemarks?: string;
   reimbursedRef?: string;
-  isDemo?: boolean;
   createdAt: any;
   updatedAt: any;
 }

@@ -25,7 +25,6 @@ export async function logActivity(params: {
   entityId?: string;
   lat?: number;
   lng?: number;
-  isDemo?: boolean;
 }) {
   const id = generateId('act');
   const path = `activityLogs/${id}`;
@@ -40,7 +39,6 @@ export async function logActivity(params: {
       ...(params.entityId ? { entityId: params.entityId.slice(0, 128) } : {}),
       ...(typeof params.lat === 'number' ? { lat: params.lat } : {}),
       ...(typeof params.lng === 'number' ? { lng: params.lng } : {}),
-      ...(params.isDemo ? { isDemo: true } : {}),
       createdAt: serverTimestamp(),
     });
   } catch (error) {

@@ -132,7 +132,7 @@ export async function writeValidatedLocationPing(params: {
   return id;
 }
 
-export type LivePingState = 'live' | 'recent' | 'stale' | 'checked-out' | 'demo' | 'offline';
+export type LivePingState = 'live' | 'recent' | 'stale' | 'checked-out' | 'offline';
 
 export interface LiveStatusBadgeInfo {
   state: LivePingState;
@@ -163,14 +163,6 @@ export function getLivePingStatusInfo(
       state: 'offline',
       label: 'No GPS Yet',
       ageLabel: 'Not shared yet',
-      isLiveNow: false,
-    };
-  }
-  if (ping.isDemo) {
-    return {
-      state: 'demo',
-      label: 'Demo Ping',
-      ageLabel: formatRelativeAge(ping.recordedAt, nowMs),
       isLiveNow: false,
     };
   }

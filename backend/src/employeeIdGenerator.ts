@@ -1,5 +1,5 @@
 const GR_CODE_PATTERN = /^GR-[A-Z]{2}-(\d+)$/;
-const USERNAME_PATTERN = /^[A-Z0-9][A-Z0-9._-]{1,30}@[A-Z0-9][A-Z0-9._-]{1,30}$/i;
+const USERNAME_PATTERN = /^[A-Z][A-Z0-9._-]{1,29}@GR\d{3,}$/i;
 
 /**
  * Extracts strict XX initials: first letter of first name + first letter of last name.
@@ -42,6 +42,40 @@ export function formatPermanentEmployeeCode(initials: string, sequenceNumber: nu
 }
 
 /**
+ * Generates strict company login username in the format NAME@GRNNN.
+ * Examples: ("Manish Sharma", 1) -> "MANISH@GR001", ("Deepak Kushwah", 2) -> "DEEPAK@GR002".
+ */
+export function generateCompanyUsername(fullName: string, sequenceNumber: number): string {
+  if (!Number.isInteger(sequenceNumber) || sequenceNumber < 1) {
+    throw new Error(`Invalid employee sequence number: ${sequenceNumber}`);
+  }
+  const words = fullName
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-zA-Z0-9]/g, ''))
+    .filter((w) => w.length > 0);
+
+  if (words.length === 0) {
+    throw new Error('Full name must contain alphabetical characters to generate username.');
+  }
+
+  let base = words[0].toUpperCase().slice(0, 24);
+  if (base.length < 2) {
+    const second = (words[1] || base).toUpperCase();
+    base = `${base}${second}`.slice(0, 24);
+  }
+  if (!/^[A-Z]/.test(base)) {
+    base = `E${base}`.slice(0, 24);
+  }
+  if (base.length < 2) {
+    base = `${base}X`;
+  }
+
+  const padded = String(sequenceNumber).padStart(3, '0');
+  return `${base}@GR${padded}`;
+}
+
+/**
  * Parses sequence integer from GR-XX-NNN codes while ignoring legacy non-GR codes like GLC-001.
  */
 export function parseGrSequenceNumber(employeeCode?: string | null): number | null {
@@ -59,7 +93,7 @@ export function normalizeCompanyUsername(rawUsername: string): {
   const trimmed = (rawUsername || '').trim();
   if (!USERNAME_PATTERN.test(trimmed)) {
     throw new Error(
-      'Username must follow company format such as MANISH@GR001 (letters, numbers, ., _, -, and @).'
+      'Username must follow company format NAME@GRNNN (for example MANISH@GR001).'
     );
   }
   const displayUsername = trimmed.toUpperCase();

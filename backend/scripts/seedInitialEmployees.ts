@@ -41,8 +41,13 @@ async function main() {
   // 1. Verify Super Admin actor context from Firestore admins/users (read-only)
   const admins = await store.listCollection('admins');
   const superAdmin = admins.find((a) => a.data.role === 'Super Admin');
-  const actorUid = superAdmin?.id || 'system-provisioning';
-  const actorEmail = String(superAdmin?.data.email || 'dp7037506@gmail.com');
+  if (!superAdmin) {
+    throw new Error(
+      'No Super Admin record exists yet in Firestore. Complete first-time Super Admin bootstrap (or run scripts/bootstrapOrMigrateSuperAdmin.ts --confirm) before seeding employees.'
+    );
+  }
+  const actorUid = superAdmin.id;
+  const actorEmail = String(superAdmin.data.username || superAdmin.data.email || superAdmin.id);
 
   // 2. Verify existing GR sequence status & conflict checks before any mutation
   const seqStatus = await service.getSequenceStatus();

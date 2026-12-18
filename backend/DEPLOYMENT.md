@@ -87,8 +87,10 @@ gcloud run deploy glacetor-auth-backend \
   --min-instances 0 \
   --max-instances 5 \
   --memory 512Mi \
-  --set-env-vars "FIREBASE_PROJECT_ID=ethereal-anthem-x53bd,FIRESTORE_DATABASE_ID=ai-studio-45292b3d-59bf-4bfa-a83d-af755d677316,BOOTSTRAP_SUPER_ADMIN_EMAIL=dp7037506@gmail.com,ALLOWED_ORIGINS=https://ethereal-anthem-x53bd.web.app,https://ethereal-anthem-x53bd.firebaseapp.com,https://localhost,capacitor://localhost"
+  --set-env-vars "FIREBASE_PROJECT_ID=ethereal-anthem-x53bd,FIRESTORE_DATABASE_ID=ai-studio-45292b3d-59bf-4bfa-a83d-af755d677316,ALLOWED_ORIGINS=https://ethereal-anthem-x53bd.web.app,https://ethereal-anthem-x53bd.firebaseapp.com,https://localhost,capacitor://localhost"
 ```
+
+*(Optional hardening: include `BOOTSTRAP_SETUP_SECRET=<one-time-token>` if bootstrapping a brand-new empty Firestore instance via the First-Time Super Admin Bootstrap screen.)*
 
 Note the Cloud Run Service URL printed at the end (for example `https://glacetor-auth-backend-xxxxx-as.a.run.app`).
 
@@ -111,14 +113,24 @@ You can also inspect or configure the backend URL in the Super Admin **Company S
 
 ---
 
-## 6. Provision Initial Employees (Manish Sharma & Deepak Kushwah)
+## 6. Initialize Super Admin Username & Provision Initial Employees
 
-Run with Application Default Credentials (`gcloud auth application-default login` or from Cloud Shell) after confirming zero conflicts:
+If migrating an existing Super Admin account (such as legacy `GLC-001`) to Company Username + Password login, or initializing a new Super Admin from CLI before first web login:
 
 ```bash
 cd backend
 npm install
 
+# Step 1: Safe read-only check of existing Super Admin status
+npx tsx scripts/bootstrapOrMigrateSuperAdmin.ts
+
+# Step 2: Attach or bootstrap Super Admin username/password (requires --confirm and SUPER_ADMIN_FULL_NAME / SUPER_ADMIN_PASSWORD)
+SUPER_ADMIN_FULL_NAME="Company Super Admin" SUPER_ADMIN_PASSWORD="<StrongPassword>" npx tsx scripts/bootstrapOrMigrateSuperAdmin.ts --confirm
+```
+
+Then provision initial Marketing Executives (`GR-MS-001` & `GR-DK-002`):
+
+```bash
 # Step 1: Safe read-only dry-run & conflict check
 npm run seed:employees
 

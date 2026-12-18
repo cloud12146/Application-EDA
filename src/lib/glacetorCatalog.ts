@@ -290,7 +290,6 @@ export async function syncOfficialGlacetorCatalog(
     batch.set(doc(db, 'products', prod.id), {
       ...firestoreFields,
       damagedStock: 0,
-      isDemo: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });

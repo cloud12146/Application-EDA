@@ -1,7 +1,3 @@
-export function emailToKey(email: string): string {
-  return email.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-}
-
 export function generateId(prefix = 'rec'): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${prefix}_${Date.now()}_${rand}`;

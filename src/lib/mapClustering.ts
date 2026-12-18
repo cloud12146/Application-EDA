@@ -8,7 +8,6 @@ export interface LocationCluster {
   items: LocationPing[];
   count: number;
   liveCount: number;
-  demoCount: number;
   bounds: L.LatLngBounds;
   hasGeographicSpread: boolean;
 }
@@ -42,7 +41,6 @@ export interface ViewportLocationCluster {
   items: LocationPing[];
   count: number;
   liveCount: number;
-  demoCount: number;
   bounds: ViewportBoundsLiteral;
   hasGeographicSpread: boolean;
 }
@@ -249,18 +247,16 @@ export function clusterLocationsForViewport(
     const sortedItems =
       count > 1
         ? [...b.items].sort((a, c) => {
-            const aLive = a.trackingActive && !a.isDemo ? 1 : 0;
-            const cLive = c.trackingActive && !c.isDemo ? 1 : 0;
+            const aLive = a.trackingActive ? 1 : 0;
+            const cLive = c.trackingActive ? 1 : 0;
             if (aLive !== cLive) return cLive - aLive;
             return a.employeeName.localeCompare(c.employeeName);
           })
         : b.items;
 
     let liveCount = 0;
-    let demoCount = 0;
     for (const item of sortedItems) {
-      if (item.trackingActive && !item.isDemo) liveCount++;
-      if (item.isDemo) demoCount++;
+      if (item.trackingActive) liveCount++;
     }
 
     const hasGeographicSpread =
@@ -275,7 +271,6 @@ export function clusterLocationsForViewport(
       items: sortedItems,
       count,
       liveCount,
-      demoCount,
       bounds: {
         north: b.maxLat,
         south: b.minLat,

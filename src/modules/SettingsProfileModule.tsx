@@ -1,12 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { sendPasswordResetEmail } from 'firebase/auth';
 import { deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
   CheckCircle2,
-  Database,
   Fingerprint,
   Globe,
-  KeyRound,
   Lock,
   Save,
   Shield,
@@ -14,7 +11,7 @@ import {
   Smartphone,
   Trash2,
 } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   BiometricSupportStatus,
   checkBiometricSupport,
@@ -28,7 +25,6 @@ import {
   verifyDeviceBiometrics,
 } from '../lib/biometrics';
 import { getAuthApiBaseUrl, setCustomAuthApiBaseUrl } from '../lib/apiClient';
-import { clearSampleDemoData, seedSampleDemoData } from '../lib/demoSeed';
 import { getRoleDisplayLabel } from '../lib/roles';
 import { formatTimestamp } from '../lib/utils';
 import { BiometricCredential, CompanySettings, UserAccount } from '../types/erp';
@@ -79,7 +75,6 @@ export const SettingsModule: React.FC<{
           lowStockDefault: 100,
           expiryAlertDays: Math.max(15, Number(expiryDays) || 90),
           currencySymbol: '₹',
-          demoDataSeeded: Boolean(settings?.demoDataSeeded),
           updatedAt: serverTimestamp(),
         },
         { merge: true }
@@ -92,42 +87,14 @@ export const SettingsModule: React.FC<{
     }
   };
 
-  const handleSeedDemo = async () => {
-    setSaving(true);
-    setMsg('');
-    setErr('');
-    try {
-      await seedSampleDemoData(currentUser.uid, currentUser.displayName);
-      setMsg('Sample demo records created (clearly marked as Demo for testing).');
-    } catch (error: any) {
-      setErr(error?.message || 'Could not seed sample demo data.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleClearDemo = async () => {
-    setSaving(true);
-    setMsg('');
-    setErr('');
-    try {
-      await clearSampleDemoData();
-      setMsg('All sample demo records removed. Production company records remain untouched.');
-    } catch (error: any) {
-      setErr(error?.message || 'Could not clear demo records.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
         <h2 className="text-lg font-bold text-slate-900">
-          Company ERP Settings & Deployment
+          Company ERP Settings &amp; Deployment
         </h2>
         <p className="text-xs text-slate-500">
-          Configure corporate geofence, work hours, separated demo testing data, and Firebase Hosting setup.
+          Configure corporate geofence, work hours, biometric security, Cloud Run backend URL, and Firebase Hosting setup.
         </p>
       </div>
 
@@ -236,37 +203,6 @@ export const SettingsModule: React.FC<{
         </button>
       </form>
 
-      {/* Separated Sample Demo Data Controls */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-          <Database className="w-4 h-4 text-[#0F2744]" />
-          Sample Demo Data (Isolated from Real Company Records)
-        </div>
-        <p className="text-xs text-slate-600 leading-relaxed">
-          Load sample pharmaceutical batches, territories, orders, and staff records tagged with{' '}
-          <code className="font-mono bg-slate-100 px-1 rounded">isDemo: true</code> for testing workflows. You can clear all demo records anytime without affecting real company data.
-        </p>
-        <div className="flex flex-wrap gap-3 pt-1">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSeedDemo}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#15803D] hover:bg-[#166534] rounded-lg"
-          >
-            Load Sample Demo Data
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleClearDemo}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-red-700 border border-red-200 hover:bg-red-50 rounded-lg"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Clear Demo Data
-          </button>
-        </div>
-      </div>
-
       <BiometricSecurityCard
         currentUser={currentUser}
         credentials={biometricCredentials}
@@ -367,17 +303,6 @@ export const ProfileModule: React.FC<{
     }
   };
 
-  const handlePasswordReset = async () => {
-    setMsg('');
-    setErr('');
-    try {
-      await sendPasswordResetEmail(auth, currentUser.email);
-      setMsg(`Password reset link sent to ${currentUser.email}.`);
-    } catch (error: any) {
-      setErr(error?.message || 'Unable to send password reset email.');
-    }
-  };
-
   return (
     <div className="space-y-5 max-w-xl">
       <div>
@@ -448,20 +373,9 @@ export const ProfileModule: React.FC<{
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          {currentUser.authMethod === 'internal_username' ? (
-            <span className="text-[11px] text-slate-500">
-              Password changes and resets are managed exclusively by Super Admin.
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={handlePasswordReset}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              Send Password Reset Email
-            </button>
-          )}
+          <span className="text-[11px] text-slate-500">
+            Password changes and resets are issued exclusively by your Super Admin.
+          </span>
 
           <button
             type="submit"
@@ -534,7 +448,7 @@ const BiometricSecurityCard: React.FC<{
       onEnrolledHere?.();
       onBiometricBindingChange?.();
       setBioMsg(
-        `Linked ${binding.deviceLabel} to your Firestore account (${currentUser.email}). "Lock App" and sensitive module protection are now enabled.`
+        `Linked ${binding.deviceLabel} to your account (${currentUser.username || currentUser.employeeId || currentUser.displayName}). "Lock App" and sensitive module protection are now enabled.`
       );
     } catch (error: any) {
       setBioErr(error?.message || 'Could not enroll device biometrics.');
@@ -710,8 +624,8 @@ const BiometricSecurityCard: React.FC<{
               </div>
               <p className="text-[11px] text-slate-600 mt-0.5">
                 {isEnrolledHere
-                  ? `Linked on ${localBinding?.deviceLabel} to ${currentUser.email}${linkedToFirestore ? ' (synced with Firestore)' : ''}. Biometrics stay inside your device hardware chip.`
-                  : `Creates a WebAuthn platform passkey bound to ${currentUser.email} and registers the credential ID in Firestore. No passwords or raw fingerprints are stored.`}
+                  ? `Linked on ${localBinding?.deviceLabel} to ${currentUser.username || currentUser.displayName}${linkedToFirestore ? ' (synced with Firestore)' : ''}. Biometrics stay inside your device hardware chip.`
+                  : `Creates a WebAuthn platform passkey bound to ${currentUser.username || currentUser.displayName} and registers the credential ID in Firestore. No passwords or raw fingerprints are stored.`}
               </p>
             </div>
           </div>

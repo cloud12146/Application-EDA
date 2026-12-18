@@ -1,6 +1,36 @@
 import { buildAuthApiUrl } from './apiClient';
 import { Employee, EmployeeCreationLog } from '../types/erp';
 
+export interface BootstrapStatusResponse {
+  needsBootstrap: boolean;
+  setupSecretRequired: boolean;
+}
+
+export interface BootstrapSuperAdminPayload {
+  fullName: string;
+  username?: string;
+  password: string;
+  officeLat?: number;
+  officeLng?: number;
+  officeRadiusM?: number;
+  setupSecret?: string;
+}
+
+export interface BootstrapSuperAdminResponse {
+  customToken: string;
+  mustChangePassword: false;
+  user: {
+    uid: string;
+    employeeId: string;
+    employeeCode: string;
+    username: string;
+    displayName: string;
+    role: string;
+    department: string;
+    designation: string;
+  };
+}
+
 export interface EmployeeLoginResponse {
   customToken: string;
   mustChangePassword: boolean;
@@ -18,7 +48,7 @@ export interface EmployeeLoginResponse {
 
 export interface CreateEmployeeApiPayload {
   fullName: string;
-  username: string;
+  username?: string;
   role: string;
   department: string;
   designation: string;
@@ -64,7 +94,7 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
       res.status === 200
     ) {
       throw new Error(
-        'Dedicated Cloud Run Auth Backend is not reachable. Configure VITE_AUTH_API_BASE_URL (or set the Auth Backend URL in Company Settings) after deploying backend/ to Cloud Run.'
+        'Dedicated Cloud Run Auth Backend is not reachable. Configure VITE_AUTH_API_BASE_URL (or set the Auth Backend URL) after deploying backend/ to Cloud Run.'
       );
     }
     throw new Error(`Unexpected non-JSON response (HTTP ${res.status}).`);
@@ -75,6 +105,24 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
     throw new Error(data?.error || `Request failed with HTTP ${res.status}.`);
   }
   return data as T;
+}
+
+export async function getBootstrapStatus(): Promise<BootstrapStatusResponse> {
+  const res = await fetch(buildAuthApiUrl('/api/auth/bootstrap-status'), {
+    method: 'GET',
+  });
+  return parseJsonOrThrow<BootstrapStatusResponse>(res);
+}
+
+export async function bootstrapSuperAdmin(
+  payload: BootstrapSuperAdminPayload
+): Promise<BootstrapSuperAdminResponse> {
+  const res = await fetch(buildAuthApiUrl('/api/auth/bootstrap-super-admin'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<BootstrapSuperAdminResponse>(res);
 }
 
 export async function loginEmployeeWithUsername(

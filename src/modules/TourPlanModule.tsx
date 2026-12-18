@@ -417,7 +417,6 @@ export const TourPlanModule: React.FC<TourPlanModuleProps> = ({
               ? { adminRemarks: row.adminRemarks.trim().slice(0, 300) }
               : {}),
             createdByUid: currentUser.uid,
-            isDemo: false,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });

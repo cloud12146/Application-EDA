@@ -259,10 +259,10 @@ export const LeafletFallbackMap: React.FC<LeafletFallbackMapProps> = ({
     result.clusters.forEach((cluster: LocationCluster) => {
       if (cluster.count === 1) {
         const loc = cluster.items[0];
-        const isLive = loc.trackingActive && !loc.isDemo && loc.status !== 'Checked Out';
+        const isLive = loc.trackingActive && loc.status !== 'Checked Out';
         const isSelectedRoute = Boolean(activeRouteUserId && loc.userId === activeRouteUserId);
         const isFocusedEmp = Boolean(activeFocusedUserId && loc.userId === activeFocusedUserId);
-        const color = isLive ? '#15803D' : loc.isDemo ? '#64748B' : '#0F2744';
+        const color = isLive ? '#15803D' : '#0F2744';
 
         if (zoom >= 12 || isSelectedRoute) {
           L.circle([loc.lat, loc.lng], {
@@ -308,7 +308,7 @@ export const LeafletFallbackMap: React.FC<LeafletFallbackMapProps> = ({
               <strong>${escapeHtml(loc.employeeName)}</strong><br/>
               <span style="font-weight:600;color:${isLive ? '#15803D' : '#334155'}">${
                 isLive ? '● LIVE GPS' : escapeHtml(loc.status)
-              }${loc.isDemo ? ' (Sample Demo)' : ''}</span><br/>
+              }</span><br/>
               ${visitDetails}${noteLine}<span>Territory: ${escapeHtml(loc.territory || 'Assigned')}</span><br/>
               <span>Coords: ${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)} (±${Math.round(loc.accuracy)}m)</span><br/>
               <span>Updated: ${escapeHtml(formatTimestamp(loc.recordedAt))}</span><br/>
@@ -322,12 +322,7 @@ export const LeafletFallbackMap: React.FC<LeafletFallbackMapProps> = ({
       } else {
         const size = cluster.count >= 50 ? 48 : cluster.count >= 10 ? 42 : 36;
         const fontSize = cluster.count >= 50 ? 13 : 12;
-        const bgColor =
-          cluster.liveCount > 0
-            ? '#0F2744'
-            : cluster.demoCount === cluster.count
-            ? '#475569'
-            : '#1E293B';
+        const bgColor = cluster.liveCount > 0 ? '#0F2744' : '#1E293B';
         const borderAccent = cluster.liveCount > 0 ? '#15803D' : '#CBD5E1';
 
         const clusterIcon = L.divIcon({
@@ -347,7 +342,7 @@ export const LeafletFallbackMap: React.FC<LeafletFallbackMapProps> = ({
         const previewRows = cluster.items
           .slice(0, 30)
           .map((emp) => {
-            const isLive = emp.trackingActive && !emp.isDemo;
+            const isLive = emp.trackingActive;
             const statusText = isLive ? 'Live' : emp.status;
             const statusColor = isLive ? '#15803D' : '#475569';
             return `<div style="padding:5px 0;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;gap:8px;align-items:flex-start">

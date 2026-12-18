@@ -970,7 +970,6 @@ const QuickVisitModal: React.FC<{
             }
           : {}),
         ...(cleanLocationName ? { locationName: cleanLocationName } : {}),
-        isDemo: false,
         createdAt: serverTimestamp(),
       });
 

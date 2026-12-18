@@ -1,19 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
-  collection,
-  doc,
-  getDoc,
-  onSnapshot,
-  onSnapshotsInSync,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
-import {
   Activity,
   ArrowLeftRight,
   BarChart3,
@@ -55,7 +42,18 @@ import {
   OperationType,
   testConnection,
 } from './lib/firebase';
-import { calculateHaversineMeters, emailToKey, todayIsoDate, tsToMs } from './lib/utils';
+import {
+  collection,
+  doc,
+  getDoc,
+  onSnapshot,
+  onSnapshotsInSync,
+  orderBy,
+  query,
+  where,
+} from 'firebase/firestore';
+import { calculateHaversineMeters, todayIsoDate, tsToMs } from './lib/utils';
+import { getBootstrapStatus } from './lib/employeeAuthApi';
 import { logActivity } from './lib/erpActions';
 import {
   LIVE_TRACKING_CONSENT_PREFIX,
@@ -296,6 +294,8 @@ function WorkspaceApp() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [needsFirstAdminSetup, setNeedsFirstAdminSetup] = useState(false);
+  const [bootstrapSetupSecretRequired, setBootstrapSetupSecretRequired] = useState(false);
+  const [unauthorizedAccount, setUnauthorizedAccount] = useState(false);
   const [settings, setSettings] = useState<CompanySettings | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -386,12 +386,23 @@ function WorkspaceApp() {
 
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
+      setUnauthorizedAccount(false);
+
       if (!fbUser) {
         initialAuthRestoreHandledRef.current = true;
         setSessionLockFlag(false);
         setBiometricLocked(false);
         setCurrentUser(null);
-        setNeedsFirstAdminSetup(false);
+
+        try {
+          const boot = await getBootstrapStatus();
+          setNeedsFirstAdminSetup(Boolean(boot.needsBootstrap));
+          setBootstrapSetupSecretRequired(Boolean(boot.setupSecretRequired));
+        } catch {
+          setNeedsFirstAdminSetup(false);
+          setBootstrapSetupSecretRequired(false);
+        }
+
         setAuthReady(true);
         return;
       }
@@ -399,8 +410,9 @@ function WorkspaceApp() {
       try {
         const settingsSnap = await getDoc(doc(db, 'settings', 'company'));
         if (!settingsSnap.exists()) {
-          setNeedsFirstAdminSetup(true);
           setCurrentUser(null);
+          setUnauthorizedAccount(true);
+          setNeedsFirstAdminSetup(false);
           setAuthReady(true);
           return;
         }
@@ -408,70 +420,23 @@ function WorkspaceApp() {
         setSettings(settingsSnap.data() as CompanySettings);
 
         const userRef = doc(db, 'users', fbUser.uid);
-        let userSnap = await getDoc(userRef);
+        const userSnap = await getDoc(userRef);
 
         if (!userSnap.exists()) {
-          const cleanEmail = (fbUser.email || '').toLowerCase();
-          const inviteSnap = cleanEmail
-            ? await getDoc(doc(db, 'invites', emailToKey(cleanEmail)))
-            : null;
-          const isBootstrapOwner = cleanEmail === 'dp7037506@gmail.com' && fbUser.emailVerified;
-
-          let resolvedRole: UserAccount['role'] = 'Pending';
-          let dept = 'Field Sales';
-          let desig = '';
-          let terr = '';
-          let empId = '';
-
-          if (isBootstrapOwner) {
-            resolvedRole = 'Super Admin';
-            dept = 'Executive Administration';
-            desig = 'Super Administrator';
-            terr = 'Corporate HQ';
-            await setDoc(doc(db, 'admins', fbUser.uid), {
-              uid: fbUser.uid,
-              email: cleanEmail,
-              role: 'Super Admin',
-              grantedAt: serverTimestamp(),
-              grantedBy: 'owner-bootstrap',
-            });
-          } else if (inviteSnap && inviteSnap.exists()) {
-            const inv = inviteSnap.data();
-            resolvedRole = inv.role;
-            dept = inv.department || 'General';
-            desig = inv.designation || '';
-            terr = inv.territory || '';
-            empId = inv.employeeId || '';
-            if (empId) {
-              try {
-                await updateDoc(doc(db, 'employees', empId), {
-                  uid: fbUser.uid,
-                  updatedAt: serverTimestamp(),
-                });
-              } catch {
-                // optional link
-              }
-            }
-          }
-
-          await setDoc(userRef, {
-            uid: fbUser.uid,
-            email: cleanEmail,
-            displayName: fbUser.displayName || cleanEmail.split('@')[0] || 'User',
-            role: resolvedRole,
-            ...(empId ? { employeeId: empId } : {}),
-            isActive: true,
-            department: dept,
-            ...(desig ? { designation: desig } : {}),
-            ...(terr ? { territory: terr } : {}),
-            fcmEnabled: false,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          userSnap = await getDoc(userRef);
+          setCurrentUser(null);
+          setUnauthorizedAccount(true);
+          setAuthReady(true);
+          return;
         }
 
-        const account = userSnap.data() as UserAccount;
+        const account = userSnap.data() as UserAccount & { role?: string };
+        if ((account.role as string) === 'Pending') {
+          setCurrentUser(null);
+          setUnauthorizedAccount(true);
+          setAuthReady(true);
+          return;
+        }
+
         setCurrentUser(account);
 
         if (!initialAuthRestoreHandledRef.current) {
@@ -479,7 +444,6 @@ function WorkspaceApp() {
           const binding = getDeviceBiometricBinding();
           if (
             account.isActive &&
-            account.role !== 'Pending' &&
             binding &&
             binding.userId === account.uid &&
             (binding.lockOnReopen || getSessionLockFlag())
@@ -494,15 +458,14 @@ function WorkspaceApp() {
 
         if (
           !isManagementRole(account.role) &&
-          account.role !== 'Stock Manager' &&
-          account.role !== 'Pending'
+          account.role !== 'Stock Manager'
         ) {
           setActiveTab('my-dashboard');
         } else {
           setActiveTab('dashboard');
         }
 
-        if (account.isActive && account.role !== 'Pending') {
+        if (account.isActive && account.mustChangePassword !== true) {
           await logActivity({
             userId: account.uid,
             employeeName: account.displayName,
@@ -512,6 +475,7 @@ function WorkspaceApp() {
         }
       } catch (error) {
         console.error('Auth initialization error:', error);
+        setUnauthorizedAccount(true);
       } finally {
         setAuthReady(true);
       }
@@ -525,7 +489,6 @@ function WorkspaceApp() {
     if (
       !currentUser ||
       !currentUser.isActive ||
-      currentUser.role === 'Pending' ||
       currentUser.mustChangePassword === true
     ) {
       setSyncMap({});
@@ -564,10 +527,12 @@ function WorkspaceApp() {
         { includeMetadataChanges: true },
         (snap: any) => {
           let pendingWrites = 0;
-          const items = snap.docs.map((d: any) => {
-            if (d.metadata?.hasPendingWrites) pendingWrites += 1;
-            return { id: d.id, ...d.data() };
-          }) as T[];
+          const items = snap.docs
+            .filter((d: any) => d.data()?.isDemo !== true)
+            .map((d: any) => {
+              if (d.metadata?.hasPendingWrites) pendingWrites += 1;
+              return { id: d.id, ...d.data() };
+            }) as T[];
           if (pendingWrites === 0 && snap.metadata?.hasPendingWrites) {
             pendingWrites = 1;
           }
@@ -961,7 +926,7 @@ function WorkspaceApp() {
     silentIfUnavailable?: boolean;
   }) => {
     const ctx = latestTrackingContextRef.current;
-    if (!ctx.currentUser || !ctx.currentUser.isActive || ctx.currentUser.role === 'Pending') {
+    if (!ctx.currentUser || !ctx.currentUser.isActive) {
       return;
     }
 
@@ -1068,7 +1033,7 @@ function WorkspaceApp() {
   // Auto-resume live GPS tracking across page reloads if employee consented & is still checked in today
   const autoResumedUidRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!currentUser || !currentUser.isActive || currentUser.role === 'Pending') {
+    if (!currentUser || !currentUser.isActive) {
       autoResumedUidRef.current = null;
       return;
     }
@@ -1257,8 +1222,8 @@ function WorkspaceApp() {
     !isFirebaseConfigured ||
     !firebaseUser ||
     needsFirstAdminSetup ||
+    unauthorizedAccount ||
     !currentUser ||
-    currentUser.role === 'Pending' ||
     !currentUser.isActive ||
     currentUser.mustChangePassword === true ||
     showBiometricLockScreen
@@ -1269,8 +1234,9 @@ function WorkspaceApp() {
           firebaseUser={firebaseUser}
           currentUser={currentUser}
           needsFirstAdminSetup={needsFirstAdminSetup}
-          pendingApproval={Boolean(currentUser && currentUser.role === 'Pending')}
+          bootstrapSetupSecretRequired={bootstrapSetupSecretRequired}
           accountDeactivated={Boolean(currentUser && !currentUser.isActive)}
+          unauthorizedAccount={unauthorizedAccount}
           forcePasswordChange={Boolean(currentUser && currentUser.mustChangePassword === true)}
           biometricLocked={showBiometricLockScreen}
           onBootstrapComplete={() => setBootstrapTick((t) => t + 1)}
@@ -1738,8 +1704,8 @@ function WorkspaceApp() {
               <div className="text-xs font-semibold text-white truncate">
                 {currentUser.displayName}
               </div>
-              <div className="text-[11px] text-slate-400 truncate">
-                {currentUser.email}
+              <div className="text-[11px] font-mono text-slate-400 truncate">
+                {currentUser.username || currentUser.employeeId || currentUser.email}
               </div>
             </button>
           )}
@@ -1934,8 +1900,8 @@ function WorkspaceApp() {
                     <div className="text-xs font-bold text-[#0F2744] truncate">
                       {currentUser.displayName}
                     </div>
-                    <div className="text-[11px] text-slate-500 truncate">
-                      {currentUser.email}
+                    <div className="text-[11px] font-mono text-slate-500 truncate">
+                      {currentUser.username || currentUser.employeeId || currentUser.email}
                     </div>
                     <div className="text-[11px] font-medium text-[#0E94B4] mt-0.5">
                       {currentUser.designation &&

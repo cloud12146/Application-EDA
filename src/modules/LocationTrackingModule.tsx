@@ -98,10 +98,6 @@ export const LocationTrackingModule: React.FC<LocationTrackingModuleProps> = ({
   const [focusTick, setFocusTick] = useState(0);
   const [personnelSearch, setPersonnelSearch] = useState('');
   const [personnelFilter, setPersonnelFilter] = useState<'all' | 'live' | 'on-duty'>('all');
-  const [showDemoPings, setShowDemoPings] = useState<boolean>(() => {
-    const hasReal = locations.some((l) => !l.isDemo);
-    return !hasReal;
-  });
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [showAndroidGuide, setShowAndroidGuide] = useState(false);
   const [historyTab, setHistoryTab] = useState<'pings' | 'calls'>('pings');
@@ -323,10 +319,7 @@ export const LocationTrackingModule: React.FC<LocationTrackingModuleProps> = ({
     }
   };
 
-  const visibleLocations = useMemo(
-    () => (showDemoPings ? locations : locations.filter((l) => !l.isDemo)),
-    [locations, showDemoPings]
-  );
+  const visibleLocations = locations;
 
   // Deduplicate latest location per user for status list
   const latestPerUser = useMemo(() => {
@@ -339,15 +332,9 @@ export const LocationTrackingModule: React.FC<LocationTrackingModuleProps> = ({
     return map;
   }, [locations]);
 
-  const activePersonnel = useMemo(() => {
-    return Array.from(latestPerUser.values()).filter((l) =>
-      showDemoPings ? true : !l.isDemo
-    );
-  }, [latestPerUser, showDemoPings]);
-
-  const demoPingCount = useMemo(
-    () => locations.filter((l) => l.isDemo).length,
-    [locations]
+  const activePersonnel = useMemo(
+    () => Array.from(latestPerUser.values()),
+    [latestPerUser]
   );
 
   const livePersonnelCount = useMemo(() => {
@@ -374,9 +361,7 @@ export const LocationTrackingModule: React.FC<LocationTrackingModuleProps> = ({
     for (const emp of employees) {
       const uid = emp.uid || emp.id;
       if (!uid) continue;
-      if (!showDemoPings && emp.isDemo) continue;
       const ping = latestPerUser.get(uid);
-      if (!showDemoPings && ping?.isDemo) continue;
       const statusInfo = getLivePingStatusInfo(ping, nowMs);
       map.set(uid, {
         uid,
@@ -395,7 +380,7 @@ export const LocationTrackingModule: React.FC<LocationTrackingModuleProps> = ({
         map.set(loc.userId, {
           uid: loc.userId,
           name: loc.employeeName,
-          roleLabel: loc.isDemo ? 'Demo Rep' : 'Field Staff',
+          roleLabel: 'Field Staff',
           territory: loc.territory || 'Field Zone',
           latestPing: loc,
           statusInfo,
@@ -409,7 +394,6 @@ export const LocationTrackingModule: React.FC<LocationTrackingModuleProps> = ({
       stale: 2,
       'checked-out': 3,
       offline: 4,
-      demo: 5,
     };
 
     return Array.from(map.values()).sort((a, b) => {
@@ -421,7 +405,7 @@ export const LocationTrackingModule: React.FC<LocationTrackingModuleProps> = ({
       if (ta !== tb) return tb - ta;
       return a.name.localeCompare(b.name);
     });
-  }, [employees, activePersonnel, latestPerUser, nowMs, showDemoPings]);
+  }, [employees, activePersonnel, latestPerUser, nowMs]);
 
   const filteredPersonnelRows = useMemo(() => {
     const q = personnelSearch.trim().toLowerCase();
@@ -446,7 +430,7 @@ export const LocationTrackingModule: React.FC<LocationTrackingModuleProps> = ({
     return {
       uid: ping.userId,
       name: ping.employeeName,
-      roleLabel: ping.isDemo ? 'Demo Rep' : 'Field Staff',
+      roleLabel: 'Field Staff',
       territory: ping.territory || 'Field Zone',
       latestPing: ping,
       statusInfo: getLivePingStatusInfo(ping, nowMs),
@@ -936,19 +920,6 @@ export const LocationTrackingModule: React.FC<LocationTrackingModuleProps> = ({
                       </option>
                     ))}
                   </select>
-                )}
-                {isAdminView && demoPingCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowDemoPings((v) => !v)}
-                    className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-                      showDemoPings
-                        ? 'bg-slate-800 text-white border-slate-800'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {showDemoPings ? 'Hide Demo' : 'Show Demo'}
-                  </button>
                 )}
               </div>
             ) : (

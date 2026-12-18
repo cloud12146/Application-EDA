@@ -137,7 +137,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // 1. Workforce & Attendance metrics
   const totalEmployees = employees.length;
   const activeEmployees = employees.filter((e) => e.status === 'Active').length;
-  const pendingUserApprovals = users.filter((u) => u.role === 'Pending').length;
+  const firstLoginPendingCount = employees.filter((e) => e.mustChangePassword).length;
   const todayAtt = attendance.filter((a) => a.date === today);
   const presentEmployees = todayAtt.filter(
     (a) => a.status === 'Present' || a.status === 'Late'
@@ -146,9 +146,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const onDutyEmployees = todayAtt.filter((a) => a.checkInTime && !a.checkOutTime).length;
 
   const nowMs = Date.now();
-  const latestNonDemoPings = getLatestLocationsByUser(
-    locations.filter((l) => !l.isDemo)
-  );
+  const latestNonDemoPings = getLatestLocationsByUser(locations);
   const liveEmployeePings = latestNonDemoPings.filter(
     (l) => l.trackingActive && l.status !== 'Checked Out'
   );
@@ -486,10 +484,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onClick={() => onNavigate('live-location')}
             />
             <KpiTile
-              label="Pending Accounts"
-              value={pendingUserApprovals}
+              label="First Login Pending"
+              value={firstLoginPendingCount}
               icon={ShieldCheck}
-              tone={pendingUserApprovals > 0 ? 'amber' : 'default'}
+              tone={firstLoginPendingCount > 0 ? 'amber' : 'default'}
               onClick={() => onNavigate('employees')}
             />
           </div>

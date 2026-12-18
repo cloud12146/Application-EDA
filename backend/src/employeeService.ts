@@ -4,6 +4,7 @@ import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/fir
 import {
   extractCompanyInitials,
   formatPermanentEmployeeCode,
+  generateCompanyUsername,
   normalizeCompanyUsername,
   parseGrSequenceNumber,
   usernameToDocKey,
@@ -230,13 +231,27 @@ export function createFirebaseAuthAdapter(auth: Auth): AuthBackend {
 
 export interface ActorContext {
   uid: string;
+  username?: string;
   email: string;
   displayName?: string;
 }
 
+export interface BootstrapSuperAdminInput {
+  fullName: string;
+  username?: string;
+  password: string;
+  setupSecret?: string;
+  phone?: string;
+  territory?: string;
+  officeLat?: number;
+  officeLng?: number;
+  officeRadiusM?: number;
+}
+
 export interface CreateEmployeeInput {
   fullName: string;
-  username: string;
+  /** Optional: omit or pass "AUTO" to auto-generate NAME@GRNNN from fullName + atomic sequence. */
+  username?: string;
   role?: string;
   department?: string;
   designation?: string;
@@ -285,21 +300,297 @@ export interface LoginResult {
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60 * 1000;
 
+function timingSafeEqualsStrings(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 export class EmployeeService {
-  private readonly bootstrapSuperAdminEmail: string;
+  private readonly bootstrapSetupSecret: string;
 
   constructor(
     private readonly store: StoreBackend,
     private readonly auth: AuthBackend,
-    options?: { bootstrapSuperAdminEmail?: string }
+    options?: { bootstrapSetupSecret?: string }
   ) {
-    this.bootstrapSuperAdminEmail = (
-      options?.bootstrapSuperAdminEmail ||
-      process.env.BOOTSTRAP_SUPER_ADMIN_EMAIL ||
-      'dp7037506@gmail.com'
-    )
-      .trim()
-      .toLowerCase();
+    this.bootstrapSetupSecret = (
+      options?.bootstrapSetupSecret ??
+      process.env.BOOTSTRAP_SETUP_SECRET ??
+      ''
+    ).trim();
+  }
+
+  /**
+   * Returns whether initial first-time Super Admin bootstrap is still available.
+   * Returns false once settings/company OR any Super Admin exists in admins/users.
+   */
+  async getBootstrapStatus(): Promise<{
+    needsBootstrap: boolean;
+    setupSecretRequired: boolean;
+  }> {
+    const [settingsDoc, admins, users] = await Promise.all([
+      this.store.getDoc('settings', 'company'),
+      this.store.listCollection('admins'),
+      this.store.listCollection('users'),
+    ]);
+
+    const hasSuperAdmin =
+      admins.some((a) => a.data.role === 'Super Admin') ||
+      users.some((u) => u.data.role === 'Super Admin');
+
+    return {
+      needsBootstrap: !settingsDoc && !hasSuperAdmin,
+      setupSecretRequired: Boolean(this.bootstrapSetupSecret),
+    };
+  }
+
+  /**
+   * Atomic, one-time initial Super Admin bootstrap.
+   * Permanently locks immediately once settings/company or any Super Admin record exists.
+   */
+  async bootstrapSuperAdmin(input: BootstrapSuperAdminInput): Promise<LoginResult> {
+    if (this.bootstrapSetupSecret) {
+      const provided = (input.setupSecret || '').trim();
+      if (!provided || !timingSafeEqualsStrings(provided, this.bootstrapSetupSecret)) {
+        throw new HttpError(403, 'Invalid or missing Super Admin bootstrap setup secret.');
+      }
+    }
+
+    const fullName = (input.fullName || '').trim();
+    if (fullName.length < 2 || fullName.length > 120) {
+      throw new HttpError(400, 'Full name must be between 2 and 120 characters.');
+    }
+
+    const pwError = validateStrongPassword(input.password || '');
+    if (pwError) {
+      throw new HttpError(400, `Password invalid: ${pwError}`);
+    }
+
+    const status = await this.getBootstrapStatus();
+    if (!status.needsBootstrap) {
+      throw new HttpError(
+        409,
+        'Super Admin and company setup are already initialized. Sign in with your Company Username and Password.',
+        'BOOTSTRAP_ALREADY_INITIALIZED'
+      );
+    }
+
+    const seqStatus = await this.getSequenceStatus();
+    const provisionalSequence = seqStatus.nextSequence;
+    const rawUsername =
+      input.username && input.username.trim() && input.username.trim().toUpperCase() !== 'AUTO'
+        ? input.username
+        : generateCompanyUsername(fullName, provisionalSequence);
+
+    const { displayUsername, normalizedKey } = normalizeCompanyUsername(rawUsername);
+    const usernameKey = usernameToDocKey(normalizedKey);
+    const internalEmail = usernameToInternalEmail(normalizedKey);
+    const initials = extractCompanyInitials(fullName);
+
+    await this.assertNoConflicts({
+      displayUsername,
+      normalizedUsername: normalizedKey,
+    });
+
+    const { passwordHash, passwordSalt, hashAlgorithm } = hashPasswordScrypt(input.password);
+    const authUser = await this.auth.createUser({
+      email: internalEmail,
+      displayName: fullName,
+      emailVerified: true,
+      disabled: false,
+    });
+
+    const uid = authUser.uid;
+    const employeeId = `emp_${uid}`;
+    const logId = `cre_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+    const officeLat = Number.isFinite(Number(input.officeLat)) ? Number(input.officeLat) : 19.076;
+    const officeLng = Number.isFinite(Number(input.officeLng)) ? Number(input.officeLng) : 72.8777;
+    const officeRadiusM = Math.max(50, Number(input.officeRadiusM) || 500);
+    const territory = (input.territory || 'Corporate HQ').trim().slice(0, 120) || 'Corporate HQ';
+    const phone = (input.phone || '').trim().slice(0, 32);
+
+    try {
+      const committed = await this.store.runTransaction(async (tx) => {
+        const [settingsSnap, admins, users, counterDoc, usernameSnap, employees, logs] =
+          await Promise.all([
+            tx.get('settings', 'company'),
+            tx.listCollection('admins'),
+            tx.listCollection('users'),
+            tx.get('counters', 'employees'),
+            tx.get('usernames', usernameKey),
+            tx.listCollection('employees'),
+            tx.listCollection('employeeCreationLogs'),
+          ]);
+
+        const superAdminExists =
+          Boolean(settingsSnap) ||
+          admins.some((a) => a.data.role === 'Super Admin') ||
+          users.some((u) => u.data.role === 'Super Admin');
+
+        if (superAdminExists) {
+          throw new HttpError(
+            409,
+            'Super Admin has already been initialized. Bootstrap is permanently locked.',
+            'BOOTSTRAP_ALREADY_INITIALIZED'
+          );
+        }
+
+        if (usernameSnap) {
+          throw new HttpError(409, `Conflict: Username "${displayUsername}" is already reserved.`);
+        }
+
+        const highestAssigned = this.computeHighestGrSequence(counterDoc, employees, logs);
+        const nextSequence = highestAssigned + 1;
+        const employeeCode = formatPermanentEmployeeCode(initials, nextSequence);
+        const nowTs = this.store.serverTimestamp();
+        const today = new Date().toISOString().slice(0, 10);
+
+        tx.set('settings', 'company', {
+          companyName: 'Glacetor Remedies Pvt. Ltd.',
+          ownerUid: uid,
+          ownerEmail: internalEmail,
+          officeLat,
+          officeLng,
+          officeRadiusM,
+          workStartTime: '09:30',
+          workEndTime: '18:30',
+          lowStockDefault: 100,
+          expiryAlertDays: 90,
+          currencySymbol: '₹',
+          updatedAt: nowTs,
+        });
+
+        tx.set('admins', uid, {
+          uid,
+          email: internalEmail,
+          role: 'Super Admin',
+          grantedAt: nowTs,
+          grantedBy: 'first-admin-bootstrap',
+        });
+
+        tx.set('counters', 'employees', {
+          highestAssigned: nextSequence,
+          nextSequence: nextSequence + 1,
+          initializedFromExisting: true,
+          updatedByUid: uid,
+          updatedAt: nowTs,
+        });
+
+        tx.set('usernames', usernameKey, {
+          uid,
+          employeeId,
+          employeeCode,
+          username: displayUsername,
+          createdAt: nowTs,
+        });
+
+        tx.set('employeeAuth', uid, {
+          uid,
+          employeeId,
+          employeeCode,
+          username: displayUsername,
+          usernameNormalized: normalizedKey,
+          passwordHash,
+          passwordSalt,
+          hashAlgorithm,
+          mustChangePassword: false,
+          isActive: true,
+          failedAttempts: 0,
+          lockedUntilMs: 0,
+          passwordUpdatedAt: nowTs,
+          updatedByUid: uid,
+          createdAt: nowTs,
+          updatedAt: nowTs,
+        });
+
+        tx.set('employees', employeeId, {
+          id: employeeId,
+          uid,
+          employeeCode,
+          username: displayUsername,
+          fullName,
+          email: internalEmail,
+          phone,
+          role: 'Super Admin',
+          department: 'Executive Administration',
+          designation: 'Super Administrator',
+          territory,
+          assignedWarehouse: 'Central Warehouse',
+          geofenceLat: officeLat,
+          geofenceLng: officeLng,
+          geofenceRadiusM: officeRadiusM,
+          status: 'Active',
+          joiningDate: today,
+          mustChangePassword: false,
+          authMethod: 'internal_username',
+          createdAt: nowTs,
+          updatedAt: nowTs,
+        });
+
+        tx.set('users', uid, {
+          uid,
+          email: internalEmail,
+          username: displayUsername,
+          displayName: fullName,
+          role: 'Super Admin',
+          employeeId,
+          isActive: true,
+          phone,
+          department: 'Executive Administration',
+          designation: 'Super Administrator',
+          territory,
+          fcmEnabled: false,
+          mustChangePassword: false,
+          authMethod: 'internal_username',
+          createdAt: nowTs,
+          updatedAt: nowTs,
+        });
+
+        tx.set('employeeCreationLogs', logId, {
+          id: logId,
+          employeeId,
+          uid,
+          employeeCode,
+          sequenceNumber: nextSequence,
+          username: displayUsername,
+          fullName,
+          role: 'Super Admin',
+          department: 'Executive Administration',
+          designation: 'Super Administrator',
+          createdByUid: uid,
+          createdByEmail: displayUsername,
+          createdAt: nowTs,
+        });
+
+        return { employeeCode };
+      });
+
+      const customToken = await this.auth.createCustomToken(uid, {
+        authMethod: 'internal_username',
+        employeeCode: committed.employeeCode,
+        username: displayUsername,
+      });
+
+      return {
+        customToken,
+        mustChangePassword: false,
+        user: {
+          uid,
+          employeeId,
+          employeeCode: committed.employeeCode,
+          username: displayUsername,
+          displayName: fullName,
+          role: 'Super Admin',
+          department: 'Executive Administration',
+          designation: 'Super Administrator',
+        },
+      };
+    } catch (err) {
+      await this.auth.deleteUser(uid).catch(() => undefined);
+      throw err;
+    }
   }
 
   /**
@@ -324,21 +615,27 @@ export class EmployeeService {
       throw new HttpError(401, 'Invalid or expired Firebase authentication token.');
     }
 
-    const email = (decoded.email || '').trim().toLowerCase();
-    const isVerified = decoded.email_verified === true;
-    const userDoc = await this.store.getDoc('users', decoded.uid);
-    const adminDoc = await this.store.getDoc('admins', decoded.uid);
+    if (decoded.email_verified === false) {
+      throw new HttpError(401, 'Authentication token is not verified.');
+    }
 
-    if (userDoc && userDoc.isActive === false) {
+    const [userDoc, adminDoc, authSecret] = await Promise.all([
+      this.store.getDoc('users', decoded.uid),
+      this.store.getDoc('admins', decoded.uid),
+      this.store.getDoc('employeeAuth', decoded.uid),
+    ]);
+
+    if (
+      (userDoc && userDoc.isActive === false) ||
+      (authSecret && authSecret.isActive === false)
+    ) {
       throw new HttpError(403, 'Your account is deactivated.');
     }
 
-    const isBootstrapOwner =
-      isVerified && this.bootstrapSuperAdminEmail && email === this.bootstrapSuperAdminEmail;
     const isAdminTableSuperAdmin = adminDoc?.role === 'Super Admin';
     const isUserTableSuperAdmin = userDoc?.role === 'Super Admin' && userDoc?.isActive === true;
 
-    if (!isBootstrapOwner && !isAdminTableSuperAdmin && !isUserTableSuperAdmin) {
+    if (!isAdminTableSuperAdmin && !isUserTableSuperAdmin) {
       throw new HttpError(
         403,
         'Forbidden: Only an active Super Admin can manage employee accounts and credentials.'
@@ -347,7 +644,8 @@ export class EmployeeService {
 
     return {
       uid: decoded.uid,
-      email: email || userDoc?.email || adminDoc?.email || '',
+      username: userDoc?.username || authSecret?.username,
+      email: String(decoded.email || userDoc?.email || adminDoc?.email || ''),
       displayName: userDoc?.displayName || 'Super Admin',
     };
   }
@@ -493,9 +791,9 @@ export class EmployeeService {
   }
 
   /**
-   * Atomically generates permanent GR-XX-NNN ID, hashes temporary password via scrypt,
-   * provisions Firebase Auth user, and commits all Firestore documents in one transaction.
-   * Rolls back Auth user on failure so failed creation never wastes an ID.
+   * Atomically generates permanent GR-XX-NNN ID and NAME@GRNNN username (if omitted/"AUTO"),
+   * hashes temporary password via scrypt, provisions Firebase Auth user, and commits all
+   * Firestore documents in one transaction. Rolls back Auth user on failure.
    */
   async createEmployeeAtomic(
     input: CreateEmployeeInput,
@@ -507,9 +805,6 @@ export class EmployeeService {
     }
 
     const initials = extractCompanyInitials(fullName);
-    const { displayUsername, normalizedKey } = normalizeCompanyUsername(input.username);
-    const usernameKey = usernameToDocKey(normalizedKey);
-    const internalEmail = usernameToInternalEmail(normalizedKey);
     const role = normalizeIncomingRole(input.role);
     const department = (input.department || 'Marketing').trim().slice(0, 80) || 'Marketing';
     const designation =
@@ -527,186 +822,263 @@ export class EmployeeService {
       }
     }
 
-    // Fast conflict pre-check before touching Auth
-    await this.assertNoConflicts({
-      displayUsername,
-      normalizedUsername: normalizedKey,
-      expectedEmployeeCode: input.expectedEmployeeCode,
-    });
-
     const { passwordHash, passwordSalt, hashAlgorithm } = hashPasswordScrypt(tempPassword);
+    const explicitRawUsername = (input.username || '').trim();
+    const isAutoUsername =
+      !explicitRawUsername || explicitRawUsername.toUpperCase() === 'AUTO';
 
-    // Create Auth account first; if transaction fails for ANY reason, delete it in catch
-    const authUser = await this.auth.createUser({
-      email: internalEmail,
-      displayName: fullName,
-      emailVerified: true,
-      disabled: status !== 'Active',
-    });
+    const maxAttempts = isAutoUsername ? 12 : 1;
 
-    const uid = authUser.uid;
-    const employeeId = `emp_${uid}`;
-    const logId = `cre_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let targetSequenceHint: number | null = null;
+      let rawUsernameToUse = explicitRawUsername;
 
-    try {
-      const committed = await this.store.runTransaction(async (tx) => {
-        const [counterDoc, usernameSnap, employees, creationLogs] = await Promise.all([
-          tx.get('counters', 'employees'),
-          tx.get('usernames', usernameKey),
-          tx.listCollection('employees'),
-          tx.listCollection('employeeCreationLogs'),
-        ]);
+      if (isAutoUsername) {
+        const seqStatus = await this.getSequenceStatus();
+        targetSequenceHint = seqStatus.nextSequence;
+        rawUsernameToUse = generateCompanyUsername(fullName, targetSequenceHint);
+      }
 
-        if (usernameSnap) {
-          throw new HttpError(
-            409,
-            `Conflict: Username "${displayUsername}" was claimed concurrently.`
-          );
-        }
+      const { displayUsername, normalizedKey } = normalizeCompanyUsername(rawUsernameToUse);
+      const usernameKey = usernameToDocKey(normalizedKey);
+      const internalEmail = usernameToInternalEmail(normalizedKey);
 
-        const highestAssigned = this.computeHighestGrSequence(counterDoc, employees, creationLogs);
-        const nextSequence = highestAssigned + 1;
-        const employeeCode = formatPermanentEmployeeCode(initials, nextSequence);
-
+      try {
+        await this.assertNoConflicts({
+          displayUsername,
+          normalizedUsername: normalizedKey,
+          expectedEmployeeCode: input.expectedEmployeeCode,
+        });
+      } catch (conflictErr) {
         if (
-          input.expectedEmployeeCode &&
-          employeeCode !== input.expectedEmployeeCode.trim().toUpperCase()
+          isAutoUsername &&
+          attempt < maxAttempts &&
+          conflictErr instanceof HttpError &&
+          conflictErr.status === 409 &&
+          conflictErr.code !== 'EMPLOYEE_ID_CONFLICT' &&
+          conflictErr.code !== 'EMPLOYEE_ID_HISTORY_CONFLICT'
         ) {
-          throw new HttpError(
-            409,
-            `Sequence mismatch: expected "${input.expectedEmployeeCode}", computed "${employeeCode}" (highest existing sequence is ${highestAssigned}).`,
-            'SEQUENCE_MISMATCH'
-          );
+          continue;
         }
+        throw conflictErr;
+      }
 
-        const duplicateCode = employees.find(
-          (e) =>
-            typeof e.data.employeeCode === 'string' &&
-            e.data.employeeCode.trim().toUpperCase() === employeeCode
-        );
-        if (duplicateCode) {
-          throw new HttpError(409, `Duplicate employeeCode "${employeeCode}" detected.`);
-        }
-
-        const nowTs = this.store.serverTimestamp();
-        const today = new Date().toISOString().slice(0, 10);
-
-        tx.set('counters', 'employees', {
-          highestAssigned: nextSequence,
-          nextSequence: nextSequence + 1,
-          initializedFromExisting: true,
-          updatedByUid: actor.uid,
-          updatedAt: nowTs,
-        });
-
-        tx.set('usernames', usernameKey, {
-          uid,
-          employeeId,
-          employeeCode,
-          username: displayUsername,
-          createdAt: nowTs,
-        });
-
-        tx.set('employeeAuth', uid, {
-          uid,
-          employeeId,
-          employeeCode,
-          username: displayUsername,
-          usernameNormalized: normalizedKey,
-          passwordHash,
-          passwordSalt,
-          hashAlgorithm,
-          mustChangePassword: true,
-          isActive: status === 'Active',
-          failedAttempts: 0,
-          lockedUntilMs: 0,
-          passwordUpdatedAt: nowTs,
-          updatedByUid: actor.uid,
-          createdAt: nowTs,
-          updatedAt: nowTs,
-        });
-
-        tx.set('employees', employeeId, {
-          id: employeeId,
-          uid,
-          employeeCode,
-          username: displayUsername,
-          fullName,
+      let authUser: AuthUserRecord;
+      try {
+        authUser = await this.auth.createUser({
           email: internalEmail,
-          phone: (input.phone || '').trim().slice(0, 32),
-          role,
-          department,
-          designation,
-          territory: (input.territory || '').trim().slice(0, 120),
-          assignedWarehouse: (input.assignedWarehouse || 'Central Warehouse').trim().slice(0, 120),
-          geofenceLat: Number.isFinite(Number(input.geofenceLat)) ? Number(input.geofenceLat) : 19.076,
-          geofenceLng: Number.isFinite(Number(input.geofenceLng)) ? Number(input.geofenceLng) : 72.8777,
-          geofenceRadiusM: Math.max(50, Number(input.geofenceRadiusM) || 2500),
-          status,
-          joiningDate: today,
-          mustChangePassword: true,
-          authMethod: 'internal_username',
-          createdAt: nowTs,
-          updatedAt: nowTs,
-        });
-
-        tx.set('users', uid, {
-          uid,
-          email: internalEmail,
-          username: displayUsername,
           displayName: fullName,
-          role,
-          employeeId,
-          isActive: status === 'Active',
-          phone: (input.phone || '').trim().slice(0, 32),
-          department,
-          designation,
-          territory: (input.territory || '').trim().slice(0, 120),
-          fcmEnabled: false,
-          mustChangePassword: true,
-          authMethod: 'internal_username',
-          createdAt: nowTs,
-          updatedAt: nowTs,
+          emailVerified: true,
+          disabled: status !== 'Active',
+        });
+      } catch (authErr: any) {
+        if (
+          isAutoUsername &&
+          attempt < maxAttempts &&
+          authErr?.code === 'auth/email-already-exists'
+        ) {
+          continue;
+        }
+        throw authErr;
+      }
+
+      const uid = authUser.uid;
+      const employeeId = `emp_${uid}`;
+      const logId = `cre_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+
+      try {
+        const committed = await this.store.runTransaction(async (tx) => {
+          const [counterDoc, usernameSnap, employees, creationLogs] = await Promise.all([
+            tx.get('counters', 'employees'),
+            tx.get('usernames', usernameKey),
+            tx.listCollection('employees'),
+            tx.listCollection('employeeCreationLogs'),
+          ]);
+
+          if (usernameSnap) {
+            throw new HttpError(
+              409,
+              `Conflict: Username "${displayUsername}" was claimed concurrently.`,
+              'USERNAME_RACE'
+            );
+          }
+
+          const highestAssigned = this.computeHighestGrSequence(counterDoc, employees, creationLogs);
+          const nextSequence = highestAssigned + 1;
+
+          if (isAutoUsername && targetSequenceHint !== null && nextSequence !== targetSequenceHint) {
+            throw new HttpError(
+              409,
+              `Concurrent employee creation advanced sequence to ${nextSequence}; retrying auto username allocation.`,
+              'SEQUENCE_RACE'
+            );
+          }
+
+          const employeeCode = formatPermanentEmployeeCode(initials, nextSequence);
+
+          if (
+            input.expectedEmployeeCode &&
+            employeeCode !== input.expectedEmployeeCode.trim().toUpperCase()
+          ) {
+            throw new HttpError(
+              409,
+              `Sequence mismatch: expected "${input.expectedEmployeeCode}", computed "${employeeCode}" (highest existing sequence is ${highestAssigned}).`,
+              'SEQUENCE_MISMATCH'
+            );
+          }
+
+          const duplicateCode = employees.find(
+            (e) =>
+              typeof e.data.employeeCode === 'string' &&
+              e.data.employeeCode.trim().toUpperCase() === employeeCode
+          );
+          if (duplicateCode) {
+            throw new HttpError(409, `Duplicate employeeCode "${employeeCode}" detected.`);
+          }
+
+          const nowTs = this.store.serverTimestamp();
+          const today = new Date().toISOString().slice(0, 10);
+
+          tx.set('counters', 'employees', {
+            highestAssigned: nextSequence,
+            nextSequence: nextSequence + 1,
+            initializedFromExisting: true,
+            updatedByUid: actor.uid,
+            updatedAt: nowTs,
+          });
+
+          tx.set('usernames', usernameKey, {
+            uid,
+            employeeId,
+            employeeCode,
+            username: displayUsername,
+            createdAt: nowTs,
+          });
+
+          tx.set('employeeAuth', uid, {
+            uid,
+            employeeId,
+            employeeCode,
+            username: displayUsername,
+            usernameNormalized: normalizedKey,
+            passwordHash,
+            passwordSalt,
+            hashAlgorithm,
+            mustChangePassword: true,
+            isActive: status === 'Active',
+            failedAttempts: 0,
+            lockedUntilMs: 0,
+            passwordUpdatedAt: nowTs,
+            updatedByUid: actor.uid,
+            createdAt: nowTs,
+            updatedAt: nowTs,
+          });
+
+          tx.set('employees', employeeId, {
+            id: employeeId,
+            uid,
+            employeeCode,
+            username: displayUsername,
+            fullName,
+            email: internalEmail,
+            phone: (input.phone || '').trim().slice(0, 32),
+            role,
+            department,
+            designation,
+            territory: (input.territory || '').trim().slice(0, 120),
+            assignedWarehouse: (input.assignedWarehouse || 'Central Warehouse').trim().slice(0, 120),
+            geofenceLat: Number.isFinite(Number(input.geofenceLat)) ? Number(input.geofenceLat) : 19.076,
+            geofenceLng: Number.isFinite(Number(input.geofenceLng)) ? Number(input.geofenceLng) : 72.8777,
+            geofenceRadiusM: Math.max(50, Number(input.geofenceRadiusM) || 2500),
+            status,
+            joiningDate: today,
+            mustChangePassword: true,
+            authMethod: 'internal_username',
+            createdAt: nowTs,
+            updatedAt: nowTs,
+          });
+
+          tx.set('users', uid, {
+            uid,
+            email: internalEmail,
+            username: displayUsername,
+            displayName: fullName,
+            role,
+            employeeId,
+            isActive: status === 'Active',
+            phone: (input.phone || '').trim().slice(0, 32),
+            department,
+            designation,
+            territory: (input.territory || '').trim().slice(0, 120),
+            fcmEnabled: false,
+            mustChangePassword: true,
+            authMethod: 'internal_username',
+            createdAt: nowTs,
+            updatedAt: nowTs,
+          });
+
+          if (role === 'Super Admin' || role === 'Admin') {
+            tx.set('admins', uid, {
+              uid,
+              email: internalEmail,
+              role,
+              grantedAt: nowTs,
+              grantedBy: actor.uid,
+            });
+          }
+
+          tx.set('employeeCreationLogs', logId, {
+            id: logId,
+            employeeId,
+            uid,
+            employeeCode,
+            sequenceNumber: nextSequence,
+            username: displayUsername,
+            fullName,
+            role,
+            department,
+            designation,
+            createdByUid: actor.uid,
+            createdByEmail: actor.username || actor.email,
+            createdAt: nowTs,
+          });
+
+          return { employeeCode, nextSequence };
         });
 
-        tx.set('employeeCreationLogs', logId, {
-          id: logId,
+        return {
           employeeId,
           uid,
-          employeeCode,
-          sequenceNumber: nextSequence,
+          employeeCode: committed.employeeCode,
+          sequenceNumber: committed.nextSequence,
           username: displayUsername,
           fullName,
           role,
           department,
           designation,
-          createdByUid: actor.uid,
-          createdByEmail: actor.email,
-          createdAt: nowTs,
-        });
-
-        return { employeeCode, nextSequence };
-      });
-
-      return {
-        employeeId,
-        uid,
-        employeeCode: committed.employeeCode,
-        sequenceNumber: committed.nextSequence,
-        username: displayUsername,
-        fullName,
-        role,
-        department,
-        designation,
-        status,
-        temporaryPassword: tempPassword,
-        mustChangePassword: true,
-      };
-    } catch (err) {
-      // Critical invariant: failed creation must never leave orphaned Auth user or consume an ID
-      await this.auth.deleteUser(uid).catch(() => undefined);
-      throw err;
+          status,
+          temporaryPassword: tempPassword,
+          mustChangePassword: true,
+        };
+      } catch (err) {
+        // Critical invariant: failed creation must never leave orphaned Auth user or consume an ID
+        await this.auth.deleteUser(uid).catch(() => undefined);
+        if (
+          isAutoUsername &&
+          attempt < maxAttempts &&
+          err instanceof HttpError &&
+          (err.code === 'SEQUENCE_RACE' || err.code === 'USERNAME_RACE')
+        ) {
+          continue;
+        }
+        throw err;
+      }
     }
+
+    throw new HttpError(
+      409,
+      'Could not allocate a unique employee sequence after concurrent retries. Please retry.'
+    );
   }
 
   /**
@@ -920,7 +1292,7 @@ export class EmployeeService {
     if (!authSecret) {
       throw new HttpError(
         400,
-        'This employee uses Google/Email auth rather than internal company username credentials.'
+        'This employee account does not yet have internal company username credentials provisioned.'
       );
     }
 
@@ -1129,6 +1501,15 @@ export class EmployeeService {
             isActive: nextStatus === 'Active',
             updatedByUid: actor.uid,
             updatedAt: nowTs,
+          });
+        }
+        if (nextRole === 'Super Admin' || nextRole === 'Admin') {
+          tx.set('admins', uid, {
+            uid,
+            email: empDoc.email || userDoc?.email || '',
+            role: nextRole,
+            grantedAt: nowTs,
+            grantedBy: actor.uid,
           });
         }
       }
