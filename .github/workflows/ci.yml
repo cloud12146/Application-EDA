@@ -16,7 +16,7 @@ jobs:
   frontend-and-rules:
     name: Frontend Build, Types & Firestore Rules
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -25,11 +25,10 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
+          node-version: 24
 
       - name: Install root dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: TypeScript type check (frontend & root server)
         run: npm run lint
@@ -82,7 +81,7 @@ jobs:
   firestore-emulator-check:
     name: Firestore Emulator Rules Check
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -91,7 +90,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Setup Java 21 (required by Firebase Emulator Suite)
         uses: actions/setup-java@v5
@@ -100,7 +99,7 @@ jobs:
           java-version: 21
 
       - name: Install Firebase CLI
-        run: npm install --no-save firebase-tools
+        run: npm install --global firebase-tools@15.37.0
 
       - name: Boot Firestore emulator & verify rules compile
-        run: npx firebase emulators:exec --only firestore --project ethereal-anthem-x53bd "echo Firestore rules loaded and verified in emulator"
+        run: firebase emulators:exec --only firestore --project ethereal-anthem-x53bd "echo Firestore rules loaded and verified in emulator"
