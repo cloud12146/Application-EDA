@@ -93,11 +93,11 @@ jobs:
         with:
           node-version: 24.12.0
 
-      - name: Setup Java 21 (required by Firebase Emulator Suite)
+      - name: Setup Java 25 (required by current Firebase CLI)
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
 
       - name: Install Firebase CLI in isolated global location
         run: npm install --global firebase-tools
