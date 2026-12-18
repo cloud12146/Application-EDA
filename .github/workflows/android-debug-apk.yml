@@ -19,7 +19,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24.12.0'
           cache: 'npm'
 
       - name: Set up Java 21
@@ -29,10 +29,10 @@ jobs:
           java-version: '21'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Install Node dependencies
-        run: npm ci || npm install
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Build web bundle
         env:
